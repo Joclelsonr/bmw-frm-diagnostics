@@ -1,8 +1,36 @@
-import { Activity, Bluetooth, CarFront } from "lucide-react";
+import { useObdController } from "../connection/hooks/useObdController";
+
+import {
+  Unplug,
+  CarFront,
+  Activity,
+  Bluetooth,
+  LoaderCircle,
+} from "lucide-react";
 
 import { metrics } from "../../constants/metrics";
 
+import type { ObdConnectionStatus } from "../connection/types/obd.types";
+
 export function DashboardPage() {
+  const {
+    status,
+    device,
+    error,
+    isConnected,
+    isConnecting,
+    connect,
+    disconnect,
+  } = useObdController();
+
+  const connectionStatus: Record<ObdConnectionStatus, string> = {
+    disconnected: "Desconectado",
+    connecting: "Conectando...",
+    initializing: "Inicializando...",
+    connected: "Conectado",
+    error: "Erro na conexão",
+  };
+
   return (
     <main className="dashboard">
       <section className="welcome-section">
@@ -72,7 +100,9 @@ export function DashboardPage() {
 
               <div className="detail-row">
                 <span>Status do veículo</span>
-                <strong className="offline-text">Sem conexão</strong>
+                <strong className={isConnected ? "" : "offline-text"}>
+                  {isConnected ? "Conectado" : "Sem conexão"}
+                </strong>
               </div>
             </div>
           </div>
@@ -109,15 +139,53 @@ export function DashboardPage() {
           </div>
 
           <div>
-            <h3>Conecte seu adaptador OBD</h3>
+            <h3>{isConnected ? device?.name : "Conecte seu adaptador OBD"}</h3>
+
             <p>
-              A comunicação com o veículo ainda não foi iniciada. Conecte um
-              adaptador compatível para começar.
+              {isConnected
+                ? `Adaptador conectado utilizando ${device?.protocol}.`
+                : "Conecte um adaptador compatível para iniciar a comunicação com o veículo."}
             </p>
+
+            {device?.isMock && (
+              <small>
+                Modo de simulação — nenhuma leitura real do veículo.
+              </small>
+            )}
+
+            {error && <p className="offline-text">{error}</p>}
           </div>
         </div>
 
-        <span className="connection-tag">AGUARDANDO CONEXÃO</span>
+        <div className="connection-actions">
+          <span className="connection-tag">{connectionStatus[status]}</span>
+
+          {isConnected ? (
+            <button
+              type="button"
+              className="connection-button"
+              onClick={disconnect}
+            >
+              <Unplug size={17} />
+              Desconectar
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="connection-button"
+              onClick={connect}
+              disabled={isConnecting}
+            >
+              {isConnecting ? (
+                <LoaderCircle size={17} className="spin" />
+              ) : (
+                <Bluetooth size={17} />
+              )}
+
+              {isConnecting ? "Conectando..." : "Conectar OBD"}
+            </button>
+          )}
+        </div>
       </section>
     </main>
   );

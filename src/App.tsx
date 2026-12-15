@@ -1,7 +1,10 @@
-// import "./App.css";
 import { Header } from "./components/layout/Header";
 import { Sidebar } from "./components/layout/Sidebar";
-import { DashboardPage } from "./features/dashboard/DashboardPage";
+import { CommandQueueTest } from "./features/connection/components/CommandQueueTest";
+// import { ConnectionStatus } from "./features/connection/components/ConnectionStatus";
+import { ObdConnectionInfo } from "./features/connection/components/ObdConnectionInfo";
+// import { DashboardPage } from "./features/dashboard/DashboardPage";
+import { Elm327Terminal } from "./features/diagnostics/components/Elm327Terminal";
 
 function App() {
   return (
@@ -10,7 +13,12 @@ function App() {
 
       <div className="main-container">
         <Header />
-        <DashboardPage />
+        {/* <DashboardPage /> */}
+        <ObdConnectionInfo />
+
+        <CommandQueueTest />
+        {/* <ConnectionStatus /> */}
+        <Elm327Terminal />
       </div>
     </div>
   );
