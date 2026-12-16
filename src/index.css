@@ -963,3 +963,508 @@ button {
     transform: rotate(360deg);
   }
 }
+
+
+.can-parser-test {
+  padding: 20px;
+  margin-bottom: 20px;
+  background: #111827;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  color: #f1f5f9;
+}
+
+.can-parser-test h3 {
+  margin-bottom: 16px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.can-parser-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.can-parser-output {
+  margin-top: 16px;
+}
+
+.can-parser-output h4 {
+  margin-bottom: 8px;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.can-parser-output pre {
+  padding: 16px;
+  background: #030712;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  color: #4ade80;
+  font-family: monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.can-parser-error {
+  color: #f87171;
+}
+
+
+
+.pid-readings-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.pid-reading-card {
+  padding: 16px;
+  background: #030712;
+  border: 1px solid #334155;
+  border-radius: 10px;
+}
+
+.pid-reading-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #f1f5f9;
+  font-size: 14px;
+}
+
+.pid-reading-card small {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.pid-reading-value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 16px 0;
+}
+
+.pid-reading-value strong {
+  color: #4ade80;
+  font-size: 32px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pid-reading-value span {
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+
+.vin-reading-card {
+  padding: 20px;
+  margin-top: 16px;
+  background: #030712;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.vin-reading-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #60a5fa;
+}
+
+.vin-reading-header h4 {
+  margin: 0;
+  color: #f1f5f9;
+  font-size: 15px;
+}
+
+.vin-reading-card small {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.vin-reading-number {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 24px 0;
+}
+
+.vin-reading-number strong {
+  color: #4ade80;
+  font-family: monospace;
+  font-size: clamp(18px, 4vw, 28px);
+  letter-spacing: 1px;
+  overflow-wrap: anywhere;
+}
+
+.vin-reading-number button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vin-sections {
+  display: grid;
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.vin-sections > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+}
+
+.vin-sections strong {
+  color: #f1f5f9;
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
+
+.dtc-simulation-notice {
+  margin-bottom: 16px;
+  color: #fbbf24;
+  font-size: 13px;
+}
+
+.dtc-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  margin: 16px 0;
+  background: #030712;
+  border: 1px solid #334155;
+  border-radius: 10px;
+}
+
+.dtc-summary strong {
+  color: #f1f5f9;
+  font-size: 32px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dtc-summary span {
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+.dtc-modules {
+  display: grid;
+  grid-template-columns:
+    repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.dtc-module-card {
+  padding: 16px;
+  background: #030712;
+  border: 1px solid #334155;
+  border-radius: 10px;
+}
+
+.dtc-module-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.dtc-module-card small {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.dtc-no-faults {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4ade80;
+  font-size: 13px;
+}
+
+.dtc-code-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  margin-top: 8px;
+  background: #f59e0b0a;
+  border: 1px solid #f59e0b30;
+  border-radius: 8px;
+  color: #fbbf24;
+}
+
+.dtc-code-card > svg {
+  flex-shrink: 0;
+}
+
+.dtc-code-card strong {
+  font-family: monospace;
+  font-size: 18px;
+}
+
+.dtc-code-card p {
+  margin: 6px 0;
+  color: #e2e8f0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+
+
+.supported-pids-commands {
+  margin: 16px 0;
+  color: #94a3b8;
+  font-family: monospace;
+  font-size: 13px;
+}
+
+.supported-pids-card {
+  padding: 20px;
+  margin-top: 16px;
+  background: #030712;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.supported-pids-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #60a5fa;
+}
+
+.supported-pids-header strong {
+  color: #f1f5f9;
+}
+
+.supported-pids-header small {
+  margin-left: auto;
+  color: #94a3b8;
+}
+
+.supported-pids-range {
+  margin-top: 24px;
+}
+
+.supported-pids-range h4,
+.supported-pids-sensors h4 {
+  margin-bottom: 12px;
+  color: #e2e8f0;
+  font-size: 14px;
+}
+
+.supported-pids-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.supported-pid {
+  padding: 10px 4px;
+  background: #111827;
+  border: 1px solid #1e293b;
+  border-radius: 6px;
+  color: #64748b;
+  font-family: monospace;
+  font-size: 13px;
+  text-align: center;
+}
+
+.supported-pid.active {
+  background: #16a34a15;
+  border-color: #16a34a50;
+  color: #4ade80;
+}
+
+.supported-pids-range small {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.supported-pids-sensors {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #1e293b;
+}
+
+.supported-pids-sensors > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  color: #4ade80;
+}
+
+.supported-pids-sensors span {
+  color: #e2e8f0;
+  font-size: 13px;
+}
+
+.supported-pids-sensors small {
+  margin-left: auto;
+  color: #94a3b8;
+  font-family: monospace;
+}
+
+
+.diagnostics-summary {
+  display: grid;
+  grid-template-columns:
+    repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.diagnostics-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: #030712;
+  border: 1px solid #334155;
+  border-radius: 10px;
+}
+
+.diagnostics-summary small {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.diagnostics-summary strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.diagnostics-success {
+  color: #4ade80;
+}
+
+.diagnostics-failure {
+  color: #fbbf24;
+}
+
+.diagnostics-error-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  margin-top: 8px;
+  background: #ef444410;
+  border: 1px solid #ef444430;
+  border-radius: 8px;
+}
+
+.diagnostics-error-card strong {
+  color: #f87171;
+  font-size: 14px;
+}
+
+.diagnostics-error-card small {
+  color: #94a3b8;
+}
+
+.diagnostics-error-card p {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 13px;
+}
+
+.vehicle-diagnostics-loading {
+  margin: 16px 0;
+  color: #60a5fa;
+  font-size: 14px;
+}
+
+.vehicle-diagnostics-card {
+  padding: 20px;
+  margin-top: 16px;
+  background: #030712;
+  border: 1px solid #334155;
+  border-radius: 12px;
+}
+
+.vehicle-diagnostics-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+  color: #60a5fa;
+}
+
+.vehicle-diagnostics-header strong {
+  color: #f1f5f9;
+}
+
+.vehicle-diagnostics-header small {
+  margin-left: auto;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.vehicle-diagnostics-card > p {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.vehicle-vin-value {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.vehicle-vin-value strong {
+  color: #4ade80;
+  font-family: monospace;
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+
+.vehicle-vin-value small {
+  color: #94a3b8;
+}
+
+.vehicle-diagnostics-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #1e293b;
+  font-size: 13px;
+}
+
+.vehicle-diagnostics-row:last-child {
+  border-bottom: none;
+}
+
+.vehicle-diagnostics-row span {
+  color: #94a3b8;
+}
+
+.vehicle-diagnostics-row strong {
+  color: #e2e8f0;
+}

@@ -9,6 +9,10 @@ export const MOCK_OBD_RESPONSES: Record<string, string> = {
   // PIDs suportados
   "0100": ["7E8 06 41 00 BF 9E A8 93", "7EC 06 41 00 80 18 00 11"].join("\r"),
 
+  "0120": ["7E8 06 41 20 80 00 00 01", "7EC 06 41 20 00 00 00 01"].join("\r"),
+
+  "0140": ["7E8 06 41 40 40 00 00 00", "7EC 06 41 40 40 00 00 00"].join("\r"),
+
   // Rotação do motor
   "010C": ["7E8 04 41 0C 00 00", "7EC 04 41 0C 00 00"].join("\r"),
 
@@ -28,7 +32,15 @@ export const MOCK_OBD_RESPONSES: Record<string, string> = {
   "0142": ["7EC 04 41 42 28 E8", "7E8 04 41 42 2A FA"].join("\r"),
 
   // Códigos de falhas
-  "03": ["7EC 02 43 00", "7E8 02 43 00"].join("\r"),
+  "03": [
+    "7E8 10 0A 43 04 03 00 01 71",
+    "7E8 21 05 62 C1 00",
+    "7EC 02 43 00",
+  ].join("\r"),
+
+  "07": ["7E8 04 47 01 05 62", "7EC 02 47 00"].join("\r"),
+
+  "0A": ["7E8 02 4A 00", "7EC 02 4A 00"].join("\r"),
 
   // VIN
   "0902": [
