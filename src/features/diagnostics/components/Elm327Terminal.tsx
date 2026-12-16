@@ -32,7 +32,13 @@ const quickCommands = [
   "ATH0",
 ];
 
-export function Elm327Terminal() {
+interface Elm327TerminalProps {
+  isDiagnosticBusy?: boolean;
+}
+
+export function Elm327Terminal({
+  isDiagnosticBusy = false,
+}: Elm327TerminalProps) {
   const {
     mode,
     status,
@@ -51,6 +57,10 @@ export function Elm327Terminal() {
   const [isSending, setIsSending] = useState(false);
 
   async function executeCommand(value: string) {
+    if (isDiagnosticBusy) {
+      return;
+    }
+
     const normalizedCommand = value.trim();
 
     if (!normalizedCommand || !isConnected || isSending) return;
@@ -210,7 +220,7 @@ export function Elm327Terminal() {
                 key={item}
                 type="button"
                 className="elm-command-chip"
-                disabled={!isConnected || isSending}
+                disabled={!isConnected || isSending || isDiagnosticBusy}
                 onClick={() => executeCommand(item)}
               >
                 {item}
@@ -280,7 +290,9 @@ export function Elm327Terminal() {
           <button
             type="submit"
             className="connection-button"
-            disabled={!isConnected || isSending || !command.trim()}
+            disabled={
+              !isConnected || isSending || !command.trim() || isDiagnosticBusy
+            }
           >
             {isSending ? (
               <LoaderCircle size={17} className="spin" />
@@ -290,6 +302,13 @@ export function Elm327Terminal() {
             Enviar
           </button>
         </form>
+
+        {isDiagnosticBusy && (
+          <p className="dashboard-muted">
+            Finalize o diagnóstico ou pare o monitoramento antes de enviar
+            comandos manuais.
+          </p>
+        )}
 
         <p className="elm-terminal-footer">
           {device?.isMock

@@ -1,29 +1,28 @@
 import "./dashboard.css";
 
-import { FlaskConical } from "lucide-react";
+import { useState } from "react";
 
-import { useLiveSensors } from "../diagnostics/hooks/useLiveSensors";
-import { useObdConnection } from "../connection/hooks/useObdConnection";
 import { useVehicleDiagnostics } from "../diagnostics/hooks/useVehicleDiagnostics";
+import { useLiveSensors } from "../diagnostics/hooks/useLiveSensors";
 
+import { DashboardLayout } from "./components/DashboardLayout";
 import { ConnectionCard } from "./components/ConnectionCard";
-import { DashboardHeader } from "./components/DashboardHeader";
 import { VehicleInfoCard } from "./components/VehicleInfoCard";
 import { DashboardSummary } from "./components/DashboardSummary";
-import { DiagnosticErrors } from "./components/DiagnosticErrors";
-import { LiveSensorsPanel } from "./components/LiveSensorsPanel";
 import { DiagnosticActions } from "./components/DiagnosticActions";
-
+import { DiagnosticErrors } from "./components/DiagnosticErrors";
 import { SensorsGrid } from "./components/SensorsGrid";
 import { FaultList } from "./components/FaultList";
 import { EcuList } from "./components/EcuList";
+import { LiveSensorsPanel } from "./components/LiveSensorsPanel";
+import { Elm327Terminal } from "../diagnostics/components/Elm327Terminal";
+
+import type { DashboardView } from "./types/navigation.types";
 
 export function DashboardPage() {
-  const { status } = useObdConnection();
+  const [activeView, setActiveView] = useState<DashboardView>("overview");
 
   const {
-    mode,
-
     canDiagnose,
     isLoading,
     activeOperation,
@@ -41,7 +40,6 @@ export function DashboardPage() {
 
     readVin,
     readSensors,
-    // readSensorsResult,
     readLiveSensors,
     scanFaults,
     discoverSupportedPids,
@@ -59,24 +57,17 @@ export function DashboardPage() {
 
   const isDiagnosticBusy = isLoading || monitoring.isRunning;
 
+  function navigate(view: DashboardView): void {
+    setActiveView(view);
+  }
+
   return (
-    <main className="dashboard">
-      <DashboardHeader status={status} />
-
-      <div className="dashboard-content">
-        <div className="dashboard-page-heading">
-          <h2>Visão geral</h2>
-
-          <p>Monitoramento e diagnóstico do veículo</p>
-        </div>
-
-        {mode === "mock" && (
-          <div className="dashboard-mock-notice">
-            <FlaskConical size={18} />
-            Modo simulador — dados de demonstração.
-          </div>
-        )}
-
+    <DashboardLayout
+      activeView={activeView}
+      onNavigate={navigate}
+      isMonitoring={monitoring.isRunning}
+    >
+      <div className="dashboard-view" hidden={activeView !== "overview"}>
         <div className="dashboard-overview-grid">
           <ConnectionCard />
 
@@ -103,7 +94,9 @@ export function DashboardPage() {
           onDiscoverPids={discoverSupportedPids}
           onClear={clearDiagnostics}
         />
+      </div>
 
+      <div className="dashboard-view" hidden={activeView !== "sensors"}>
         <SensorsGrid
           readings={readings}
           timestamp={timestamps.sensors}
@@ -111,34 +104,44 @@ export function DashboardPage() {
           isLoading={isDiagnosticBusy}
           onRefresh={readSensors}
         />
+      </div>
 
+      <div className="dashboard-view" hidden={activeView !== "monitoring"}>
         <LiveSensorsPanel
           monitoring={monitoring}
           canDiagnose={canDiagnose}
           isLoading={isLoading}
         />
-
-        <div className="dashboard-details-grid">
-          <FaultList
-            modules={dtcs}
-            timestamp={timestamps.faults}
-            canDiagnose={canDiagnose}
-            isLoading={isDiagnosticBusy}
-            onRefresh={scanFaults}
-          />
-
-          <EcuList
-            ecuIds={ecuIds}
-            supportedPids={supportedPids}
-            timestamp={timestamps.supportedPids}
-            canDiagnose={canDiagnose}
-            isLoading={isDiagnosticBusy}
-            onRefresh={discoverSupportedPids}
-          />
-        </div>
-
-        <DiagnosticErrors errors={errors} onClear={clearErrors} />
       </div>
-    </main>
+
+      <div className="dashboard-view" hidden={activeView !== "faults"}>
+        <FaultList
+          modules={dtcs}
+          timestamp={timestamps.faults}
+          canDiagnose={canDiagnose}
+          isLoading={isDiagnosticBusy}
+          onRefresh={scanFaults}
+        />
+      </div>
+
+      <div className="dashboard-view" hidden={activeView !== "modules"}>
+        <EcuList
+          ecuIds={ecuIds}
+          supportedPids={supportedPids}
+          timestamp={timestamps.supportedPids}
+          canDiagnose={canDiagnose}
+          isLoading={isDiagnosticBusy}
+          onRefresh={discoverSupportedPids}
+        />
+      </div>
+
+      <div className="dashboard-view" hidden={activeView !== "terminal"}>
+        <Elm327Terminal isDiagnosticBusy={isDiagnosticBusy} />
+      </div>
+
+      {activeView !== "terminal" && (
+        <DiagnosticErrors errors={errors} onClear={clearErrors} />
+      )}
+    </DashboardLayout>
   );
 }
