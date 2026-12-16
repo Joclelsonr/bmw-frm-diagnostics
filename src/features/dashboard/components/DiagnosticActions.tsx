@@ -7,13 +7,14 @@ import {
   LoaderCircle,
 } from "lucide-react";
 
-import { DIAGNOSTIC_OPERATION_LABELS } from "../constants/dashboard.constants";
+// import { DIAGNOSTIC_OPERATION_LABELS } from "../constants/dashboard.constants";
 
 import type { DiagnosticOperation } from "../../diagnostics/types/vehicle-diagnostics.types";
 
 interface DiagnosticActionsProps {
   canDiagnose: boolean;
   isLoading: boolean;
+  isMonitoring: boolean;
   activeOperation: DiagnosticOperation | null;
 
   onFullScan: () => Promise<void>;
@@ -27,6 +28,7 @@ interface DiagnosticActionsProps {
 export function DiagnosticActions({
   canDiagnose,
   isLoading,
+  isMonitoring,
   activeOperation,
 
   onFullScan,
@@ -36,7 +38,9 @@ export function DiagnosticActions({
   onDiscoverPids,
   onClear,
 }: DiagnosticActionsProps) {
-  const disabled = !canDiagnose || isLoading;
+  const isBusy = isLoading || isMonitoring;
+  const isDisabled = !canDiagnose || isBusy;
+  const isFullScanRunning = isLoading && activeOperation === "full-scan";
 
   const actions = [
     {
@@ -71,18 +75,18 @@ export function DiagnosticActions({
 
       <button
         type="button"
+        disabled={isDisabled}
         className="dashboard-button primary full-width"
-        disabled={disabled}
         onClick={() => void onFullScan()}
       >
-        {isLoading ? (
-          <LoaderCircle size={20} className="dashboard-spin" />
+        {isFullScanRunning ? (
+          <LoaderCircle size={18} className="dashboard-spin" />
         ) : (
-          <ScanLine size={20} />
+          <ScanLine size={18} />
         )}
 
-        {activeOperation
-          ? DIAGNOSTIC_OPERATION_LABELS[activeOperation]
+        {isFullScanRunning
+          ? "Executando diagnóstico..."
           : "Executar diagnóstico OBD-II"}
       </button>
 
@@ -95,7 +99,7 @@ export function DiagnosticActions({
               key={action.label}
               type="button"
               className="dashboard-button secondary"
-              disabled={disabled}
+              disabled={isDisabled}
               onClick={() => void action.execute()}
             >
               <Icon size={18} />
@@ -116,7 +120,7 @@ export function DiagnosticActions({
       <button
         type="button"
         className="dashboard-button ghost"
-        disabled={isLoading}
+        disabled={isBusy}
         onClick={onClear}
       >
         <Trash2 size={16} />

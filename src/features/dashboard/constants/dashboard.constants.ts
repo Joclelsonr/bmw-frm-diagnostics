@@ -27,6 +27,7 @@ export const DIAGNOSTIC_OPERATION_LABELS: Record<DiagnosticOperation, string> =
     faults: "Consultando falhas...",
     "supported-pids": "Descobrindo PIDs...",
     "full-scan": "Executando diagnóstico...",
+    "live-sensors": "Monitorando sensores...",
   };
 
 export const SENSOR_ICONS: Record<ObdPidKey, LucideIcon> = {

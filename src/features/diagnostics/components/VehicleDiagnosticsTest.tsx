@@ -9,7 +9,8 @@ const OPERATION_LABELS: Record<DiagnosticOperation, string> = {
   sensors: "Consultando sensores...",
   faults: "Consultando falhas...",
   "supported-pids": "Descobrindo PIDs...",
-  "full-scan": "Executando diagnóstico completo...",
+  "full-scan": "Executando diagnóstico...",
+  "live-sensors": "Monitorando sensores...",
 };
 
 function formatTimestamp(timestamp: number | null): string {

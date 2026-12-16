@@ -1,21 +1,22 @@
+import "./dashboard.css";
+
 import { FlaskConical } from "lucide-react";
 
+import { useLiveSensors } from "../diagnostics/hooks/useLiveSensors";
 import { useObdConnection } from "../connection/hooks/useObdConnection";
-
 import { useVehicleDiagnostics } from "../diagnostics/hooks/useVehicleDiagnostics";
 
-import { DashboardHeader } from "./components/DashboardHeader";
 import { ConnectionCard } from "./components/ConnectionCard";
+import { DashboardHeader } from "./components/DashboardHeader";
 import { VehicleInfoCard } from "./components/VehicleInfoCard";
 import { DashboardSummary } from "./components/DashboardSummary";
-import { DiagnosticActions } from "./components/DiagnosticActions";
 import { DiagnosticErrors } from "./components/DiagnosticErrors";
+import { LiveSensorsPanel } from "./components/LiveSensorsPanel";
+import { DiagnosticActions } from "./components/DiagnosticActions";
 
 import { SensorsGrid } from "./components/SensorsGrid";
 import { FaultList } from "./components/FaultList";
 import { EcuList } from "./components/EcuList";
-
-import "./dashboard.css";
 
 export function DashboardPage() {
   const { status } = useObdConnection();
@@ -40,6 +41,8 @@ export function DashboardPage() {
 
     readVin,
     readSensors,
+    // readSensorsResult,
+    readLiveSensors,
     scanFaults,
     discoverSupportedPids,
     runFullScan,
@@ -47,6 +50,14 @@ export function DashboardPage() {
     clearErrors,
     clearDiagnostics,
   } = useVehicleDiagnostics();
+
+  const monitoring = useLiveSensors({
+    canDiagnose,
+    isLoading,
+    readSensors: readLiveSensors,
+  });
+
+  const isDiagnosticBusy = isLoading || monitoring.isRunning;
 
   return (
     <main className="dashboard">
@@ -83,6 +94,7 @@ export function DashboardPage() {
         <DiagnosticActions
           canDiagnose={canDiagnose}
           isLoading={isLoading}
+          isMonitoring={monitoring.isRunning}
           activeOperation={activeOperation}
           onFullScan={runFullScan}
           onReadVin={readVin}
@@ -96,8 +108,14 @@ export function DashboardPage() {
           readings={readings}
           timestamp={timestamps.sensors}
           canDiagnose={canDiagnose}
-          isLoading={isLoading}
+          isLoading={isDiagnosticBusy}
           onRefresh={readSensors}
+        />
+
+        <LiveSensorsPanel
+          monitoring={monitoring}
+          canDiagnose={canDiagnose}
+          isLoading={isLoading}
         />
 
         <div className="dashboard-details-grid">
@@ -105,7 +123,7 @@ export function DashboardPage() {
             modules={dtcs}
             timestamp={timestamps.faults}
             canDiagnose={canDiagnose}
-            isLoading={isLoading}
+            isLoading={isDiagnosticBusy}
             onRefresh={scanFaults}
           />
 
@@ -114,7 +132,7 @@ export function DashboardPage() {
             supportedPids={supportedPids}
             timestamp={timestamps.supportedPids}
             canDiagnose={canDiagnose}
-            isLoading={isLoading}
+            isLoading={isDiagnosticBusy}
             onRefresh={discoverSupportedPids}
           />
         </div>

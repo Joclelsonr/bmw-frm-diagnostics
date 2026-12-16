@@ -8,7 +8,9 @@ import type {
   VehicleDiagnosticsState,
 } from "../types/vehicle-diagnostics.types";
 import type { ObdPidKey } from "../types/pid.types";
+import type { ObdPidReading } from "../types/pid.types";
 import type { DiagnosticError } from "../types/diagnostics.types";
+import type { DiagnosticBatchResult } from "../types/diagnostics.types";
 
 function createInitialState(): VehicleDiagnosticsState {
   return {
@@ -80,12 +82,12 @@ export function useVehicleDiagnostics() {
     }));
   }
 
-  async function execute(
+  async function execute<T>(
     operation: DiagnosticOperation,
-    task: (service: ObdDiagnosticsService, session: number) => Promise<void>,
-  ): Promise<void> {
+    task: (service: ObdDiagnosticsService, session: number) => Promise<T>,
+  ): Promise<T | null> {
     if (!canDiagnose || operationLock.current) {
-      return;
+      return null;
     }
 
     operationLock.current = true;
@@ -95,16 +97,33 @@ export function useVehicleDiagnostics() {
     setState((previous) => ({
       ...previous,
       activeOperation: operation,
-      errors: [],
+
+      errors: operation === "live-sensors" ? previous.errors : [],
     }));
 
-    const service = new ObdDiagnosticsService(sendCommand);
+    const service = new ObdDiagnosticsService(async (command) => {
+      validateSession(session);
+
+      const response = await sendCommand(command);
+
+      validateSession(session);
+
+      return response;
+    });
 
     try {
-      await task(service, session);
+      const result = await task(service, session);
+
+      validateSession(session);
+
+      return result;
     } catch (error) {
       if (!isCurrentSession(session)) {
-        return;
+        return null;
+      }
+
+      if (operation === "live-sensors") {
+        throw error;
       }
 
       appendErrors([
@@ -117,6 +136,8 @@ export function useVehicleDiagnostics() {
               : "Falha ao executar diagnóstico.",
         },
       ]);
+
+      return null;
     } finally {
       if (isCurrentSession(session)) {
         operationLock.current = false;
@@ -162,7 +183,7 @@ export function useVehicleDiagnostics() {
     service: ObdDiagnosticsService,
     session: number,
     keys?: ObdPidKey[],
-  ): Promise<boolean> {
+  ): Promise<DiagnosticBatchResult<ObdPidReading>> {
     validateSession(session);
 
     const result = await service.readAllPids(keys);
@@ -193,7 +214,7 @@ export function useVehicleDiagnostics() {
 
     appendErrors(result.errors);
 
-    return !hasTransportError(result.errors);
+    return result;
   }
 
   async function fetchFaults(
@@ -265,9 +286,29 @@ export function useVehicleDiagnostics() {
   }
 
   async function readSensors(keys?: ObdPidKey[]): Promise<void> {
-    await execute("sensors", async (service, session) => {
-      await fetchSensors(service, session, keys);
+    await readSensorsResult(keys);
+  }
+
+  async function readLiveSensors(
+    keys: ObdPidKey[],
+  ): Promise<DiagnosticBatchResult<ObdPidReading> | null> {
+    return execute("live-sensors", async (service, session) => {
+      validateSession(session);
+
+      const result = await service.readAllPids(keys);
+
+      validateSession(session);
+
+      return result;
     });
+  }
+
+  async function readSensorsResult(
+    keys?: ObdPidKey[],
+  ): Promise<DiagnosticBatchResult<ObdPidReading> | null> {
+    return execute("sensors", (service, session) =>
+      fetchSensors(service, session, keys),
+    );
   }
 
   async function scanFaults(): Promise<void> {
@@ -296,9 +337,9 @@ export function useVehicleDiagnostics() {
         return;
       }
 
-      const sensorsCompleted = await fetchSensors(service, session);
+      const sensorsResult = await fetchSensors(service, session);
 
-      if (!sensorsCompleted) {
+      if (hasTransportError(sensorsResult.errors)) {
         return;
       }
 
@@ -359,6 +400,8 @@ export function useVehicleDiagnostics() {
 
     readVin,
     readSensors,
+    readSensorsResult,
+    readLiveSensors,
     scanFaults,
     discoverSupportedPids,
     runFullScan,

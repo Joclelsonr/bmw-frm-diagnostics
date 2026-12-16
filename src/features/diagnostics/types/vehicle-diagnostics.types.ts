@@ -9,7 +9,8 @@ export type DiagnosticOperation =
   | "sensors"
   | "faults"
   | "supported-pids"
-  | "full-scan";
+  | "full-scan"
+  | "live-sensors";
 
 export interface VehicleDiagnosticsData {
   vin: VinReading[];

@@ -918,3 +918,178 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Live monitoring */
+
+.dashboard-live-settings {
+  padding: 16px;
+  background: #080e19;
+  border: 1px solid var(--dashboard-border);
+  border-radius: 10px;
+}
+
+.dashboard-live-sensor-options {
+  display: grid;
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dashboard-live-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 12px;
+  background: #111827;
+  border: 1px solid var(--dashboard-border);
+  border-radius: 8px;
+  color: var(--dashboard-muted);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dashboard-live-option svg {
+  flex-shrink: 0;
+}
+
+.dashboard-live-option.active {
+  background: #2563eb15;
+  border-color: #2563eb;
+  color: #60a5fa;
+}
+
+.dashboard-live-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.dashboard-live-stats {
+  display: grid;
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.dashboard-live-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: #080e19;
+  border: 1px solid var(--dashboard-border);
+  border-radius: 10px;
+}
+
+.dashboard-live-stats small {
+  color: var(--dashboard-muted);
+  font-size: 12px;
+}
+
+.dashboard-live-stats strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sensor history */
+
+.dashboard-history-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.dashboard-history-card {
+  min-width: 0;
+  padding: 18px;
+  background: #080e19;
+  border: 1px solid var(--dashboard-border);
+  border-radius: 12px;
+}
+
+.dashboard-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.dashboard-history-header span {
+  color: var(--dashboard-muted);
+  font-size: 13px;
+}
+
+.dashboard-history-header small {
+  padding: 5px 8px;
+  background: #1e293b;
+  border-radius: 6px;
+  color: var(--dashboard-muted);
+  font-family: monospace;
+  font-size: 11px;
+}
+
+.dashboard-history-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 20px 0;
+  overflow: visible;
+}
+
+.dashboard-history-stats {
+  display: grid;
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dashboard-history-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #111827;
+  border-radius: 8px;
+}
+
+.dashboard-history-stats small {
+  color: var(--dashboard-muted);
+  font-size: 11px;
+}
+
+.dashboard-history-stats strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .dashboard-history-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-live-sensor-options {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 500px) {
+  .dashboard-live-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-live-option {
+    padding: 10px;
+    font-size: 12px;
+  }
+
+  .dashboard-history-card {
+    padding: 14px;
+  }
+}
