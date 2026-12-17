@@ -34,3 +34,32 @@ export function createInitialElm327ConfigurationState(): Elm327ConfigurationStat
     error: null,
   };
 }
+
+export const ELM327_FORMATTING_COMMANDS = {
+  echo: {
+    enabled: "ATE1",
+    disabled: "ATE0",
+  },
+
+  lineFeeds: {
+    enabled: "ATL1",
+    disabled: "ATL0",
+  },
+
+  headers: {
+    enabled: "ATH1",
+    disabled: "ATH0",
+  },
+
+  spaces: {
+    enabled: "ATS1",
+    disabled: "ATS0",
+  },
+} as const;
+
+export const ELM327_FORMATTING_KEYS = [
+  "echo",
+  "lineFeeds",
+  "headers",
+  "spaces",
+] as const;

@@ -72,3 +72,14 @@ export interface Elm327ConfigurationCommandResult {
   durationMs: number;
   error: string | null;
 }
+
+export type Elm327ConfigurationExecutor = (command: string) => Promise<string>;
+
+export interface Elm327ConfigurationApplyResult {
+  success: boolean;
+  configuration: Elm327Configuration | null;
+  commands: Elm327ConfigurationCommandResult[];
+  startedAt: number;
+  finishedAt: number;
+  error: string | null;
+}

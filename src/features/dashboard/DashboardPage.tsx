@@ -16,11 +16,11 @@ import { DashboardSummary } from "./components/DashboardSummary";
 import { DiagnosticErrors } from "./components/DiagnosticErrors";
 import { LiveSensorsPanel } from "./components/LiveSensorsPanel";
 import { DiagnosticActions } from "./components/DiagnosticActions";
+import { useObdConnection } from "../connection/hooks/useObdConnection";
 import { Elm327Terminal } from "../diagnostics/components/Elm327Terminal";
 import { AdapterCapabilitiesPanel } from "../connection/components/AdapterCapabilitiesPanel";
 
 import type { DashboardView } from "./types/navigation.types";
-import { useObdConnection } from "../connection/hooks/useObdConnection";
 
 export function DashboardPage() {
   const [activeView, setActiveView] = useState<DashboardView>("overview");
@@ -63,9 +63,16 @@ export function DashboardPage() {
   });
 
   const isDiagnosticBusy =
-    isLoading || monitoring.isRunning || capabilities.isRunning || isOperationBusy;
+    isLoading ||
+    monitoring.isRunning ||
+    capabilities.isRunning ||
+    isOperationBusy;
 
-  const canExecuteDiagnostics = canDiagnose && !capabilities.isRunning && !isOperationBusy && !monitoring.isRunning;
+  const canExecuteDiagnostics =
+    canDiagnose &&
+    !capabilities.isRunning &&
+    !isOperationBusy &&
+    !monitoring.isRunning;
 
   function navigate(view: DashboardView): void {
     setActiveView(view);
@@ -104,7 +111,6 @@ export function DashboardPage() {
           onDiscoverPids={discoverSupportedPids}
           onClear={clearDiagnostics}
         />
-
       </div>
 
       <div className="dashboard-view" hidden={activeView !== "sensors"}>
@@ -121,7 +127,11 @@ export function DashboardPage() {
         <LiveSensorsPanel
           monitoring={monitoring}
           canDiagnose={canDiagnose}
-          isLoading={isLoading || (!monitoring.isRunning && (isOperationBusy || capabilities.isRunning))}
+          isLoading={
+            isLoading ||
+            (!monitoring.isRunning &&
+              (isOperationBusy || capabilities.isRunning))
+          }
         />
       </div>
 
