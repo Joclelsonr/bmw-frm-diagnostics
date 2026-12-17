@@ -1,0 +1,4 @@
+services:
+  app:
+    image: bmw-frm-diagnostics-app:latest
+    build: !reset null

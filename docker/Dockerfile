@@ -1,5 +1,13 @@
+FROM node:22-bookworm-slim
 
-FROM node:22-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    git \
+    openssl \
+    libssl3 \
+    libicu72 \
+    libkrb5-3 \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 

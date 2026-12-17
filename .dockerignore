@@ -3,3 +3,4 @@ dist
 .git
 .vscode
 .DS_Store
+.devcontainer/tmp/

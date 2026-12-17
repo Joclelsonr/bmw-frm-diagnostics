@@ -1,9 +1,14 @@
 {
   "name": "BMW FRM Diagnostics",
-  "dockerComposeFile": "../docker-compose.yaml",
+  "dockerComposeFile": [
+    "../docker-compose.yaml",
+    "docker-compose.override.yaml"
+  ],
   "service": "app",
   "workspaceFolder": "/app",
-  "shutdownAction": "stopCompose",
+  "remoteUser": "root",
+  "overrideCommand": false,
+  "shutdownAction": "none",
   "forwardPorts": [5173],
   "customizations": {
     "vscode": {
