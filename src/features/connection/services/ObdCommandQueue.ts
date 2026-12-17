@@ -24,7 +24,7 @@ export class ObdCommandQueue {
   enqueue(command: string): Promise<string> {
     const normalizedCommand = command.trim().toUpperCase();
 
-    if (!normalizedCommand) {
+    if (!normalizedCommand || /[\r\n]/.test(command)) {
       return Promise.reject(new Error("Informe um comando válido."));
     }
 
@@ -92,6 +92,10 @@ export class ObdCommandQueue {
     this.paused = true;
 
     this.clear(reason);
+  }
+
+  isPaused(): boolean {
+    return this.paused;
   }
 
   resume(): void {

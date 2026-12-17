@@ -1,16 +1,14 @@
 import { DashboardPage } from "./features/dashboard/DashboardPage";
+import { ObdOperationManagerTest } from "./features/connection/components/ObdOperationManagerTest";
 
 export default function App() {
-  //   return (
-  //   <div className="app-layout">
-  //     <Sidebar />
+  return (
+    <>
+      <ObdOperationManagerTest />
 
-  //     <div className="main-container">
-  //       <Header />
-  //       <DashboardPage />
-  //     </div>
-  //   </div>
-  // );
+      <DashboardPage />
+    </>
+  );
 
-  return <DashboardPage />;
+  // return <DashboardPage />;
 }

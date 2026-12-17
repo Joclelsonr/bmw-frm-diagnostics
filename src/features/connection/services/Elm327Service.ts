@@ -25,6 +25,10 @@ export class Elm327Service {
     this.commandQueue.pause(reason);
   }
 
+  isQueuePaused(): boolean {
+    return this.commandQueue.isPaused();
+  }
+
   resumeQueue(): void {
     this.commandQueue.resume();
   }
@@ -88,7 +92,8 @@ export class Elm327Service {
 
     try {
       voltage = await this.getVoltage();
-    } catch {
+    } catch (error) {
+      if (this.isQueuePaused()) throw error;
       // A leitura de tensão não impede a inicialização.
     }
 
@@ -119,7 +124,8 @@ export class Elm327Service {
 
       try {
         protocol = await this.getProtocol();
-      } catch {
+      } catch (error) {
+        if (this.isQueuePaused()) throw error;
         // A comunicação OBD já foi confirmada.
       }
 
@@ -130,6 +136,7 @@ export class Elm327Service {
         error: null,
       };
     } catch (error) {
+      if (this.isQueuePaused()) throw error;
       return {
         status: "unavailable",
         protocol: null,

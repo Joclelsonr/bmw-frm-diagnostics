@@ -6,6 +6,12 @@ import { WebBluetoothAdapter } from "../adapters/WebBluetoothAdapter";
 import { ELM327_BLE_PROFILE } from "../constants/bluetooth-profiles";
 
 import { Elm327Service } from "../services/Elm327Service";
+import { ObdCommandPolicy } from "../services/ObdCommandPolicy";
+import { ObdOperationManager } from "../services/ObdOperationManager";
+
+import type { ObdOperationType } from "../types/obd-operation.types";
+
+type CommandExecutor = (command: string) => Promise<string>;
 
 import type {
   ObdDeviceInfo,
@@ -24,30 +30,28 @@ const INITIAL_VEHICLE_INFO: VehicleConnectionInfo = {
 
 export function useObdController() {
   const [mode, setMode] = useState<ObdConnectionMode>("mock");
-
   const [status, setStatus] = useState<ObdConnectionStatus>("disconnected");
-
   const [device, setDevice] = useState<ObdDeviceInfo | null>(null);
-
   const [elm327Info, setElm327Info] = useState<Elm327Info | null>(null);
-
   const [vehicleInfo, setVehicleInfo] =
     useState<VehicleConnectionInfo>(INITIAL_VEHICLE_INFO);
-
   const [error, setError] = useState<string | null>(null);
 
   const operationLock = useRef(false);
+  const [manager] = useState(() => new ObdOperationManager());
+  const [commandPolicy] = useState(() => new ObdCommandPolicy());
+  const [operationState, setOperationState] = useState(() =>
+    manager.getState(),
+  );
+
+  useEffect(() => manager.subscribe(setOperationState), [manager]);
 
   const sessionId = useRef(0);
-
   const connectionReady = useRef(false);
 
   const isConnected = status === "connected";
-
   const isInitializing = status === "initializing";
-
   const isConnecting = status === "connecting" || isInitializing;
-
   const isVehicleConnected = vehicleInfo.status === "connected";
 
   const adapter = useMemo(() => {
@@ -67,6 +71,7 @@ export function useObdController() {
       connectionReady.current = false;
 
       service.pauseQueue(disconnectError.message);
+      manager.invalidate();
 
       setDevice(null);
       setElm327Info(null);
@@ -77,7 +82,7 @@ export function useObdController() {
     });
 
     return unsubscribe;
-  }, [adapter, service]);
+  }, [adapter, service, manager]);
 
   function resetConnectionData() {
     connectionReady.current = false;
@@ -101,13 +106,19 @@ export function useObdController() {
   }
 
   function changeMode(newMode: ObdConnectionMode) {
-    if (operationLock.current || connectionReady.current || isConnecting) {
+    if (
+      operationLock.current ||
+      manager.isBusy() ||
+      connectionReady.current ||
+      isConnecting
+    ) {
       return;
     }
 
     sessionId.current += 1;
 
     service.pauseQueue();
+    manager.invalidate();
 
     setMode(newMode);
 
@@ -117,7 +128,7 @@ export function useObdController() {
   }
 
   async function connect() {
-    if (operationLock.current || connectionReady.current) {
+    if (operationLock.current || manager.isBusy() || connectionReady.current) {
       return;
     }
 
@@ -204,6 +215,7 @@ export function useObdController() {
 
     try {
       service.pauseQueue("Adaptador sendo desconectado.");
+      manager.invalidate();
 
       await service.waitForIdle();
 
@@ -232,7 +244,7 @@ export function useObdController() {
   }
 
   async function checkVehicleConnection() {
-    if (!connectionReady.current || operationLock.current) {
+    if (!connectionReady.current || operationLock.current || manager.isBusy()) {
       return;
     }
 
@@ -257,7 +269,14 @@ export function useObdController() {
       setVehicleInfo(vehicle);
 
       return vehicle;
-    } catch {
+    } catch (err) {
+      if (session === sessionId.current && service.isQueuePaused()) {
+        connectionReady.current = false;
+        sessionId.current += 1;
+        setVehicleInfo(INITIAL_VEHICLE_INFO);
+        setStatus("error");
+        setError(err instanceof Error ? err.message : "Falha de comunicação.");
+      }
       // Uma sessão interrompida não deve
       // atualizar os dados do veículo.
       return;
@@ -268,6 +287,7 @@ export function useObdController() {
 
   async function initialize() {
     ensureAvailable();
+    if (manager.isBusy()) throw new Error("Adaptador ocupado.");
 
     operationLock.current = true;
 
@@ -340,40 +360,74 @@ export function useObdController() {
     }
   }
 
-  async function sendCommand(command: string) {
+  async function runExclusiveOperation<T>(
+    type: ObdOperationType,
+    task: (send: CommandExecutor) => Promise<T>,
+  ): Promise<T> {
     ensureAvailable();
-
     const session = sessionId.current;
 
-    const response = await service.sendCommand(command);
+    return manager.runExclusive(type, async (lease) => {
+      let acceptingCommands = true;
+      const validate = () => {
+        validateSession(session);
+        ensureAvailable();
+        manager.assertOwner(lease.operation.id);
+        if (service.isQueuePaused()) {
+          throw new Error("Fila pausada. Reconecte o adaptador.");
+        }
+      };
 
-    validateSession(session);
+      const send: CommandExecutor = async (command) => {
+        if (!acceptingCommands) throw new Error("Operação encerrada.");
+        validate();
+        const validatedCommand = commandPolicy.assertAllowed(command);
+        const response = await service.sendCommand(validatedCommand);
+        validate();
+        return response;
+      };
 
-    return response;
+      try {
+        await service.waitForIdle();
+        validate();
+        const result = await task(send);
+        validate();
+        return result;
+      } finally {
+        acceptingCommands = false;
+        await service.waitForIdle();
+        if (session === sessionId.current && service.isQueuePaused()) {
+          connectionReady.current = false;
+          sessionId.current += 1;
+          setVehicleInfo(INITIAL_VEHICLE_INFO);
+          setStatus("error");
+          setError(
+            "Comunicação interrompida. Desconecte e reconecte o adaptador.",
+          );
+        }
+      }
+    });
+  }
+
+  async function sendCommand(command: string) {
+    return runExclusiveOperation("terminal", (send) => send(command));
   }
 
   async function identify() {
-    ensureAvailable();
-
-    const session = sessionId.current;
-
-    const response = await service.identify();
-
-    validateSession(session);
-
-    return response;
+    return runExclusiveOperation("adapter-capabilities", async (send) => {
+      const response = await send("ATI");
+      return response.replace(/^ATI\s*/i, "").trim();
+    });
   }
 
   async function getVoltage() {
-    ensureAvailable();
-
-    const session = sessionId.current;
-
-    const voltage = await service.getVoltage();
-
-    validateSession(session);
-
-    return voltage;
+    return runExclusiveOperation("adapter-capabilities", async (send) => {
+      const response = await send("ATRV");
+      const match = response.match(/(\d+(?:\.\d+)?)\s*V/i);
+      if (!match)
+        throw new Error(`Não foi possível interpretar a tensão: ${response}`);
+      return Number(match[1]);
+    });
   }
 
   function simulateDisconnect() {
@@ -402,5 +456,8 @@ export function useObdController() {
     sendCommand,
     checkVehicleConnection,
     simulateDisconnect,
+    isOperationBusy: operationState.isBusy || isConnecting,
+    activeOperation: operationState.activeOperation,
+    runExclusiveOperation,
   };
 }

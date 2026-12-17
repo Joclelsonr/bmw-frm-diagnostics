@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Plug,
@@ -13,6 +13,8 @@ import {
 
 import { useObdConnection } from "../../connection/hooks/useObdConnection";
 
+import { TERMINAL_QUICK_COMMANDS } from "../../connection/constants/obd-command-policy";
+
 interface TerminalEntry {
   id: number;
   command: string;
@@ -20,17 +22,6 @@ interface TerminalEntry {
   timestamp: string;
   type: "success" | "error";
 }
-
-const quickCommands = [
-  "ATZ",
-  "ATI",
-  "ATSP0",
-  "ATRV",
-  "ATE0",
-  "ATL0",
-  "ATS0",
-  "ATH0",
-];
 
 interface Elm327TerminalProps {
   isDiagnosticBusy?: boolean;
@@ -46,6 +37,8 @@ export function Elm327Terminal({
     error,
     isConnected,
     isConnecting,
+    isOperationBusy,
+    activeOperation,
     connect,
     changeMode,
     disconnect,
@@ -55,9 +48,22 @@ export function Elm327Terminal({
   const [command, setCommand] = useState("");
   const [entries, setEntries] = useState<TerminalEntry[]>([]);
   const [isSending, setIsSending] = useState(false);
+  const sendingLock = useRef(false);
+  const sessionId = useRef(0);
+  const entryId = useRef(0);
+  const isBusy = isDiagnosticBusy || isOperationBusy;
+
+  useEffect(() => {
+    sessionId.current += 1;
+    sendingLock.current = false;
+    setIsSending(false);
+    return () => {
+      sessionId.current += 1;
+    };
+  }, [mode, isConnected]);
 
   async function executeCommand(value: string) {
-    if (isDiagnosticBusy) {
+    if (isBusy || sendingLock.current) {
       return;
     }
 
@@ -65,17 +71,21 @@ export function Elm327Terminal({
 
     if (!normalizedCommand || !isConnected || isSending) return;
 
+    sendingLock.current = true;
+    const session = sessionId.current;
+    const id = ++entryId.current;
     setIsSending(true);
     setCommand("");
 
     const timestamp = new Date().toLocaleTimeString("pt-BR");
 
     try {
-      const response = await sendCommand(normalizedCommand);
+      const response = await sendCommand(value);
 
+      if (session !== sessionId.current) return;
       setEntries((current) => [
         {
-          id: Date.now(),
+          id,
           command: normalizedCommand.toUpperCase(),
           response,
           timestamp,
@@ -84,9 +94,10 @@ export function Elm327Terminal({
         ...current,
       ]);
     } catch (err) {
+      if (session !== sessionId.current) return;
       setEntries((current) => [
         {
-          id: Date.now(),
+          id,
           command: normalizedCommand.toUpperCase(),
           response:
             err instanceof Error ? err.message : "Erro ao executar comando.",
@@ -96,7 +107,10 @@ export function Elm327Terminal({
         ...current,
       ]);
     } finally {
-      setIsSending(false);
+      if (session === sessionId.current) {
+        sendingLock.current = false;
+        setIsSending(false);
+      }
     }
   }
 
@@ -112,7 +126,8 @@ export function Elm327Terminal({
           <span className="eyebrow">DIAGNÓSTICO</span>
           <h1>Terminal ELM327</h1>
           <p>
-            Envie comandos diretamente ao adaptador e acompanhe as respostas.
+            Execute comandos de consulta autorizados e acompanhe as respostas do
+            adaptador e do veículo.
           </p>
         </div>
       </section>
@@ -132,7 +147,7 @@ export function Elm327Terminal({
           <span className={`connection-tag ${status}`}>
             {status === "connected"
               ? "CONECTADO"
-              : status === "connecting"
+              : isConnecting
                 ? "CONECTANDO..."
                 : status === "error"
                   ? "ERRO"
@@ -158,7 +173,7 @@ export function Elm327Terminal({
             <button
               type="button"
               className={`elm-mode-button ${mode === "mock" ? "active" : ""}`}
-              disabled={isConnected || isConnecting}
+              disabled={isConnected || isConnecting || isOperationBusy}
               aria-pressed={mode === "mock"}
               onClick={() => changeMode("mock")}
             >
@@ -171,7 +186,7 @@ export function Elm327Terminal({
               className={`elm-mode-button ${
                 mode === "bluetooth" ? "active" : ""
               }`}
-              disabled={isConnected || isConnecting}
+              disabled={isConnected || isConnecting || isOperationBusy}
               aria-pressed={mode === "bluetooth"}
               onClick={() => changeMode("bluetooth")}
             >
@@ -187,7 +202,7 @@ export function Elm327Terminal({
               type="button"
               className="connection-button"
               onClick={connect}
-              disabled={isConnecting}
+              disabled={isConnecting || isOperationBusy}
             >
               {isConnecting ? (
                 <LoaderCircle size={17} className="spin" />
@@ -215,12 +230,12 @@ export function Elm327Terminal({
           <span className="eyebrow">COMANDOS RÁPIDOS</span>
 
           <div className="elm-command-list">
-            {quickCommands.map((item) => (
+            {TERMINAL_QUICK_COMMANDS.map((item) => (
               <button
                 key={item}
                 type="button"
                 className="elm-command-chip"
-                disabled={!isConnected || isSending || isDiagnosticBusy}
+                disabled={!isConnected || isSending || isBusy}
                 onClick={() => executeCommand(item)}
               >
                 {item}
@@ -236,7 +251,7 @@ export function Elm327Terminal({
             <button
               type="button"
               onClick={() => setEntries([])}
-              disabled={entries.length === 0}
+              disabled={entries.length === 0 || isSending}
               title="Limpar histórico"
             >
               <Trash2 size={16} />
@@ -276,13 +291,18 @@ export function Elm327Terminal({
           </div>
         </div>
 
+        <p className="dashboard-muted">
+          Terminal em modo somente leitura. Comandos de escrita, configuração ou
+          não autorizados serão bloqueados.
+        </p>
+
         <form className="elm-command-form" onSubmit={handleSubmit}>
           <input
             type="text"
             value={command}
             onChange={(event) => setCommand(event.target.value)}
             placeholder="Digite um comando, ex: ATI"
-            disabled={!isConnected || isSending}
+            disabled={!isConnected || isSending || isBusy}
             autoComplete="off"
             spellCheck={false}
           />
@@ -290,9 +310,7 @@ export function Elm327Terminal({
           <button
             type="submit"
             className="connection-button"
-            disabled={
-              !isConnected || isSending || !command.trim() || isDiagnosticBusy
-            }
+            disabled={!isConnected || isSending || !command.trim() || isBusy}
           >
             {isSending ? (
               <LoaderCircle size={17} className="spin" />
@@ -303,10 +321,10 @@ export function Elm327Terminal({
           </button>
         </form>
 
-        {isDiagnosticBusy && (
+        {isBusy && !isSending && (
           <p className="dashboard-muted">
-            Finalize o diagnóstico ou pare o monitoramento antes de enviar
-            comandos manuais.
+            Aguarde a conclusão da operação antes de enviar comandos manuais.
+            {activeOperation && ` Operação ativa: ${activeOperation.type}.`}
           </p>
         )}
 

@@ -48,4 +48,7 @@ export const MOCK_OBD_RESPONSES: Record<string, string> = {
     "7E8 21 56 4C 33 31 30 30 42",
     "7E8 22 56 4E 38 32 31 35 30",
   ].join("\r"),
+
+  "AT@1": "OBDII to RS232 Interpreter",
+  "AT@2": "MOCK-ELM327-001",
 };

@@ -2,22 +2,25 @@ import "./dashboard.css";
 
 import { useState } from "react";
 
-import { useVehicleDiagnostics } from "../diagnostics/hooks/useVehicleDiagnostics";
 import { useLiveSensors } from "../diagnostics/hooks/useLiveSensors";
+import { useVehicleDiagnostics } from "../diagnostics/hooks/useVehicleDiagnostics";
+import { useAdapterCapabilities } from "../connection/hooks/useAdapterCapabilities";
 
-import { DashboardLayout } from "./components/DashboardLayout";
+import { EcuList } from "./components/EcuList";
+import { FaultList } from "./components/FaultList";
+import { SensorsGrid } from "./components/SensorsGrid";
 import { ConnectionCard } from "./components/ConnectionCard";
 import { VehicleInfoCard } from "./components/VehicleInfoCard";
+import { DashboardLayout } from "./components/DashboardLayout";
 import { DashboardSummary } from "./components/DashboardSummary";
-import { DiagnosticActions } from "./components/DiagnosticActions";
 import { DiagnosticErrors } from "./components/DiagnosticErrors";
-import { SensorsGrid } from "./components/SensorsGrid";
-import { FaultList } from "./components/FaultList";
-import { EcuList } from "./components/EcuList";
 import { LiveSensorsPanel } from "./components/LiveSensorsPanel";
+import { DiagnosticActions } from "./components/DiagnosticActions";
 import { Elm327Terminal } from "../diagnostics/components/Elm327Terminal";
+import { AdapterCapabilitiesPanel } from "../connection/components/AdapterCapabilitiesPanel";
 
 import type { DashboardView } from "./types/navigation.types";
+import { useObdConnection } from "../connection/hooks/useObdConnection";
 
 export function DashboardPage() {
   const [activeView, setActiveView] = useState<DashboardView>("overview");
@@ -40,7 +43,6 @@ export function DashboardPage() {
 
     readVin,
     readSensors,
-    readLiveSensors,
     scanFaults,
     discoverSupportedPids,
     runFullScan,
@@ -49,13 +51,21 @@ export function DashboardPage() {
     clearDiagnostics,
   } = useVehicleDiagnostics();
 
+  const { isOperationBusy } = useObdConnection();
+
   const monitoring = useLiveSensors({
     canDiagnose,
-    isLoading,
-    readSensors: readLiveSensors,
+    isLoading: isLoading || isOperationBusy,
   });
 
-  const isDiagnosticBusy = isLoading || monitoring.isRunning;
+  const capabilities = useAdapterCapabilities({
+    isExternalBusy: isLoading || monitoring.isRunning || isOperationBusy,
+  });
+
+  const isDiagnosticBusy =
+    isLoading || monitoring.isRunning || capabilities.isRunning || isOperationBusy;
+
+  const canExecuteDiagnostics = canDiagnose && !capabilities.isRunning && !isOperationBusy && !monitoring.isRunning;
 
   function navigate(view: DashboardView): void {
     setActiveView(view);
@@ -83,7 +93,7 @@ export function DashboardPage() {
         />
 
         <DiagnosticActions
-          canDiagnose={canDiagnose}
+          canDiagnose={canExecuteDiagnostics}
           isLoading={isLoading}
           isMonitoring={monitoring.isRunning}
           activeOperation={activeOperation}
@@ -94,13 +104,14 @@ export function DashboardPage() {
           onDiscoverPids={discoverSupportedPids}
           onClear={clearDiagnostics}
         />
+
       </div>
 
       <div className="dashboard-view" hidden={activeView !== "sensors"}>
         <SensorsGrid
           readings={readings}
           timestamp={timestamps.sensors}
-          canDiagnose={canDiagnose}
+          canDiagnose={canExecuteDiagnostics}
           isLoading={isDiagnosticBusy}
           onRefresh={readSensors}
         />
@@ -110,7 +121,7 @@ export function DashboardPage() {
         <LiveSensorsPanel
           monitoring={monitoring}
           canDiagnose={canDiagnose}
-          isLoading={isLoading}
+          isLoading={isLoading || (!monitoring.isRunning && (isOperationBusy || capabilities.isRunning))}
         />
       </div>
 
@@ -118,7 +129,7 @@ export function DashboardPage() {
         <FaultList
           modules={dtcs}
           timestamp={timestamps.faults}
-          canDiagnose={canDiagnose}
+          canDiagnose={canExecuteDiagnostics}
           isLoading={isDiagnosticBusy}
           onRefresh={scanFaults}
         />
@@ -129,10 +140,14 @@ export function DashboardPage() {
           ecuIds={ecuIds}
           supportedPids={supportedPids}
           timestamp={timestamps.supportedPids}
-          canDiagnose={canDiagnose}
+          canDiagnose={canExecuteDiagnostics}
           isLoading={isDiagnosticBusy}
           onRefresh={discoverSupportedPids}
         />
+      </div>
+
+      <div className="dashboard-view" hidden={activeView !== "adapter"}>
+        <AdapterCapabilitiesPanel capabilities={capabilities} />
       </div>
 
       <div className="dashboard-view" hidden={activeView !== "terminal"}>

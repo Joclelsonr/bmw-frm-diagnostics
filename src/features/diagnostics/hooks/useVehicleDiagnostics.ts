@@ -35,14 +35,12 @@ function createInitialState(): VehicleDiagnosticsState {
 }
 
 export function useVehicleDiagnostics() {
-  const { mode, isConnected, isVehicleConnected, sendCommand } =
+  const { mode, isConnected, isVehicleConnected, runExclusiveOperation } =
     useObdConnection();
-
   const [state, setState] =
     useState<VehicleDiagnosticsState>(createInitialState);
 
   const operationLock = useRef(false);
-
   const sessionId = useRef(0);
 
   const isLoading = state.activeOperation !== null;
@@ -101,22 +99,21 @@ export function useVehicleDiagnostics() {
       errors: operation === "live-sensors" ? previous.errors : [],
     }));
 
-    const service = new ObdDiagnosticsService(async (command) => {
-      validateSession(session);
-
-      const response = await sendCommand(command);
-
-      validateSession(session);
-
-      return response;
-    });
-
     try {
-      const result = await task(service, session);
-
-      validateSession(session);
-
-      return result;
+      return await runExclusiveOperation(
+        operation === "live-sensors" ? "live-monitoring" : "diagnostics",
+        async (send) => {
+          const service = new ObdDiagnosticsService(async (command) => {
+            validateSession(session);
+            const response = await send(command);
+            validateSession(session);
+            return response;
+          });
+          const result = await task(service, session);
+          validateSession(session);
+          return result;
+        },
+      );
     } catch (error) {
       if (!isCurrentSession(session)) {
         return null;

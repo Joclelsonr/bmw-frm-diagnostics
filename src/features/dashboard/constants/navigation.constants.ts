@@ -5,6 +5,7 @@ import {
   Activity,
   Terminal,
   LayoutDashboard,
+  Bluetooth,
 } from "lucide-react";
 
 import type { DashboardNavigationItem } from "../types/navigation.types";
@@ -44,6 +45,13 @@ export const DASHBOARD_NAVIGATION = [
     shortLabel: "Módulos",
     description: "Centrais identificadas e parâmetros anunciados",
     icon: Cpu,
+  },
+  {
+    id: "adapter",
+    label: "Adaptador OBD-II",
+    shortLabel: "Adaptador",
+    description: "Identificação e investigação das capacidades do adaptador",
+    icon: Bluetooth,
   },
   {
     id: "terminal",

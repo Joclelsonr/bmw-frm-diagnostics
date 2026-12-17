@@ -1,35 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 
+import { useObdConnection } from "../../connection/hooks/useObdConnection";
+import { ObdDiagnosticsService } from "../services/ObdDiagnosticsService";
+
 import type {
   LiveSensorHistory,
   LiveSensorInterval,
   LiveSensorsConfig,
 } from "../types/live-sensors.types";
-import type { ObdPidKey, ObdPidReading } from "../types/pid.types";
-import type { DiagnosticBatchResult } from "../types/diagnostics.types";
+import type { ObdPidKey } from "../types/pid.types";
 
 const MAX_SAMPLES = 120;
 
 const DEFAULT_CONFIG: LiveSensorsConfig = {
   intervalMs: 2000,
-
   keys: ["engineRpm", "vehicleSpeed", "controlModuleVoltage"],
 };
 
 interface UseLiveSensorsOptions {
   canDiagnose: boolean;
   isLoading: boolean;
-
-  readSensors: (
-    keys: ObdPidKey[],
-  ) => Promise<DiagnosticBatchResult<ObdPidReading> | null>;
 }
 
 export function useLiveSensors({
   canDiagnose,
   isLoading,
-  readSensors,
 }: UseLiveSensorsOptions) {
+  const { runExclusiveOperation, isOperationBusy } = useObdConnection();
   const [isRunning, setIsRunning] = useState(false);
   const [config, setConfig] = useState<LiveSensorsConfig>(DEFAULT_CONFIG);
   const [history, setHistory] = useState<LiveSensorHistory>({});
@@ -37,193 +34,144 @@ export function useLiveSensors({
   const [lastUpdate, setLastUpdate] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const latestOptions = useRef({
-    canDiagnose,
-    isLoading,
-    readSensors,
-  });
-
+  const running = useRef(false);
   const generation = useRef(0);
+  const wake = useRef<(() => void) | null>(null);
+  const stopping = useRef(false);
 
-  const inFlight = useRef(false);
-
-  useEffect(() => {
-    latestOptions.current = {
-      canDiagnose,
-      isLoading,
-      readSensors,
-    };
-  }, [canDiagnose, isLoading, readSensors]);
+  function cancel(): void {
+    generation.current += 1;
+    stopping.current = true;
+    wake.current?.();
+  }
 
   useEffect(() => {
     if (!canDiagnose) {
       generation.current += 1;
-
-      setIsRunning(false);
+      stopping.current = true;
+      wake.current?.();
       setHistory({});
       setCycleCount(0);
       setLastUpdate(null);
       setError(null);
     }
-  }, [canDiagnose]);
-
-  useEffect(() => {
-    if (!isRunning || !canDiagnose) {
-      return;
-    }
-
-    const currentGeneration = ++generation.current;
-
-    let timeout: ReturnType<typeof setTimeout> | null = null;
-
-    function isCurrent(): boolean {
-      return generation.current === currentGeneration;
-    }
-
-    function schedule(delay: number): void {
-      if (!isCurrent()) {
-        return;
-      }
-
-      timeout = setTimeout(() => {
-        void tick();
-      }, delay);
-    }
-
-    async function tick(): Promise<void> {
-      if (!isCurrent()) {
-        return;
-      }
-
-      const options = latestOptions.current;
-
-      if (!options.canDiagnose) {
-        setIsRunning(false);
-
-        return;
-      }
-
-      if (options.isLoading || inFlight.current) {
-        schedule(250);
-
-        return;
-      }
-
-      inFlight.current = true;
-
-      try {
-        const result = await options.readSensors(config.keys);
-
-        if (!isCurrent()) {
-          return;
-        }
-
-        if (result === null) {
-          schedule(250);
-
-          return;
-        }
-
-        const timestamp = Date.now();
-
-        setHistory((previous) => {
-          const next = { ...previous };
-
-          for (const reading of result.data) {
-            const id = `${reading.ecuId}-${reading.key}`;
-
-            const existing = next[id];
-
-            next[id] = {
-              ecuId: reading.ecuId,
-              key: reading.key,
-              name: reading.name,
-              unit: reading.unit,
-
-              samples: [
-                ...(existing?.samples ?? []),
-
-                {
-                  timestamp,
-                  value: reading.value,
-                },
-              ].slice(-MAX_SAMPLES),
-            };
-          }
-
-          return next;
-        });
-
-        setCycleCount((previous) => previous + 1);
-
-        if (result.data.length > 0) {
-          setLastUpdate(timestamp);
-        }
-
-        const transportError = result.errors.find(
-          (item) => item.stage === "transport",
-        );
-
-        if (transportError) {
-          setError(transportError.message);
-
-          setIsRunning(false);
-
-          return;
-        }
-
-        if (result.data.length === 0) {
-          setError("Nenhuma leitura válida recebida.");
-        } else if (result.errors.length > 0) {
-          setError("Consulta concluída com respostas parciais.");
-        } else {
-          setError(null);
-        }
-
-        schedule(config.intervalMs);
-      } catch (error) {
-        if (!isCurrent()) {
-          return;
-        }
-
-        setError(
-          error instanceof Error ? error.message : "Falha no monitoramento.",
-        );
-
-        setIsRunning(false);
-      } finally {
-        inFlight.current = false;
-      }
-    }
-
-    schedule(0);
-
     return () => {
       generation.current += 1;
-
-      if (timeout !== null) {
-        clearTimeout(timeout);
-      }
+      stopping.current = true;
+      wake.current?.();
     };
-  }, [isRunning, canDiagnose, config]);
+  }, [canDiagnose]);
 
   function start(): void {
-    if (!canDiagnose || isLoading || config.keys.length === 0) {
+    if (
+      !canDiagnose ||
+      isLoading ||
+      isOperationBusy ||
+      running.current ||
+      config.keys.length === 0
+    )
       return;
-    }
-
+    running.current = true;
+    stopping.current = false;
+    const currentGeneration = ++generation.current;
+    const isCurrent = () => generation.current === currentGeneration;
+    const keys = [...config.keys];
+    const interval = config.intervalMs;
     setError(null);
     setIsRunning(true);
+
+    function wait(): Promise<void> {
+      return new Promise((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          wake.current = null;
+          resolve();
+        };
+        const timer = setTimeout(finish, interval);
+        wake.current = finish;
+        if (!isCurrent()) finish();
+      });
+    }
+
+    void (async () => {
+      try {
+        await runExclusiveOperation("live-monitoring", async (send) => {
+          const service = new ObdDiagnosticsService(async (command) => {
+            if (!isCurrent()) throw new Error("Monitoramento interrompido.");
+            return send(command);
+          });
+          while (isCurrent()) {
+            const result = await service.readAllPids(keys);
+            if (!isCurrent()) break;
+            const timestamp = Date.now();
+
+            setHistory((previous) => {
+              const next = { ...previous };
+
+              for (const reading of result.data) {
+                const id = `${reading.ecuId}-${reading.key}`;
+
+                const existing = next[id];
+
+                next[id] = {
+                  ecuId: reading.ecuId,
+                  key: reading.key,
+                  name: reading.name,
+                  unit: reading.unit,
+
+                  samples: [
+                    ...(existing?.samples ?? []),
+
+                    {
+                      timestamp,
+                      value: reading.value,
+                    },
+                  ].slice(-MAX_SAMPLES),
+                };
+              }
+
+              return next;
+            });
+
+            setCycleCount((previous) => previous + 1);
+
+            if (result.data.length > 0) {
+              setLastUpdate(timestamp);
+            }
+
+            const transportError = result.errors.find(
+              (item) => item.stage === "transport",
+            );
+            if (transportError) throw new Error(transportError.message);
+            setError(
+              result.data.length === 0
+                ? "Nenhuma leitura válida recebida."
+                : result.errors.length > 0
+                  ? "Consulta concluída com respostas parciais."
+                  : null,
+            );
+            await wait();
+          }
+        });
+      } catch (error) {
+        if (isCurrent())
+          setError(
+            error instanceof Error ? error.message : "Falha no monitoramento.",
+          );
+      } finally {
+        running.current = false;
+        stopping.current = false;
+        setIsRunning(false);
+      }
+    })();
   }
 
   function stop(): void {
-    generation.current += 1;
-
-    setIsRunning(false);
+    if (running.current && !stopping.current) cancel();
   }
 
   function changeInterval(intervalMs: LiveSensorInterval): void {
-    if (isRunning) {
+    if (running.current) {
       return;
     }
 
@@ -234,7 +182,7 @@ export function useLiveSensors({
   }
 
   function toggleSensor(key: ObdPidKey): void {
-    if (isRunning) {
+    if (running.current) {
       return;
     }
 
@@ -248,7 +196,7 @@ export function useLiveSensors({
   }
 
   function clearHistory(): void {
-    if (isRunning || inFlight.current) {
+    if (running.current) {
       return;
     }
 

@@ -6,6 +6,7 @@ export type DashboardView =
   | "monitoring"
   | "faults"
   | "modules"
+  | "adapter"
   | "terminal";
 
 export interface DashboardNavigationItem {
