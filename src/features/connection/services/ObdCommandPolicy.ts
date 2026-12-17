@@ -1,10 +1,12 @@
 import {
   ADAPTER_READ_COMMANDS,
   VEHICLE_READ_COMMANDS,
+  ADAPTER_CONFIGURATION_COMMANDS,
   ADAPTER_CONFIGURATION_PATTERNS,
 } from "../constants/obd-command-policy";
 
 import type {
+  ObdCommandScope,
   ObdCommandCategory,
   ObdCommandValidation,
 } from "../types/obd-command-policy.types";
@@ -23,6 +25,10 @@ export class ObdCommandPolicy {
       return "vehicle-read";
     }
 
+    if (ADAPTER_CONFIGURATION_COMMANDS.has(command)) {
+      return "adapter-configuration";
+    }
+
     const isConfiguration = ADAPTER_CONFIGURATION_PATTERNS.some((pattern) =>
       pattern.test(command),
     );
@@ -34,7 +40,10 @@ export class ObdCommandPolicy {
     return "blocked";
   }
 
-  validate(command: string): ObdCommandValidation {
+  validate(
+    command: string,
+    scope: ObdCommandScope = "read-only",
+  ): ObdCommandValidation {
     const createResult = (
       normalizedCommand: string,
       category: ObdCommandCategory,
@@ -43,11 +52,21 @@ export class ObdCommandPolicy {
     ): ObdCommandValidation => ({
       command: normalizedCommand,
       category,
+      scope,
       allowed,
       reason,
     });
 
-    if (!/^[A-Za-z0-9@ ]+$/.test(command)) {
+    if (!command.trim()) {
+      return createResult(
+        command,
+        "blocked",
+        false,
+        "O comando não pode estar vazio.",
+      );
+    }
+
+    if (/[^A-Za-z0-9@ ]/.test(command)) {
       return createResult(
         command,
         "blocked",
@@ -58,46 +77,65 @@ export class ObdCommandPolicy {
 
     const normalizedCommand = this.normalize(command);
 
-    if (!normalizedCommand) {
-      return createResult(
-        normalizedCommand,
-        "blocked",
-        false,
-        "O comando não pode estar vazio.",
-      );
-    }
-
     const category = this.classify(normalizedCommand);
 
-    switch (category) {
-      case "adapter-read":
-      case "vehicle-read":
-        return createResult(normalizedCommand, category, true, null);
+    switch (scope) {
+      case "read-only": {
+        if (category === "adapter-read" || category === "vehicle-read") {
+          return createResult(normalizedCommand, category, true, null);
+        }
 
-      case "adapter-configuration":
+        if (category === "adapter-configuration") {
+          return createResult(
+            normalizedCommand,
+            category,
+            false,
+            "Comandos de configuração são restritos aos serviços internos.",
+          );
+        }
+
+        break;
+      }
+
+      case "adapter-configuration": {
+        if (
+          category === "adapter-configuration" &&
+          ADAPTER_CONFIGURATION_COMMANDS.has(normalizedCommand)
+        ) {
+          return createResult(normalizedCommand, category, true, null);
+        }
+
         return createResult(
           normalizedCommand,
           category,
           false,
-          "Comandos de configuração são restritos aos serviços internos.",
+          "Comando não autorizado para configuração do adaptador.",
         );
+      }
 
-      case "blocked":
+      default:
         return createResult(
           normalizedCommand,
           category,
           false,
-          "Comando não autorizado pela política de segurança.",
+          "Contexto de autorização inválido.",
         );
     }
+
+    return createResult(
+      normalizedCommand,
+      category,
+      false,
+      "Comando não autorizado pela política de segurança.",
+    );
   }
 
-  isAllowed(command: string): boolean {
-    return this.validate(command).allowed;
+  isAllowed(command: string, scope: ObdCommandScope = "read-only"): boolean {
+    return this.validate(command, scope).allowed;
   }
 
-  assertAllowed(command: string): string {
-    const result = this.validate(command);
+  assertAllowed(command: string, scope: ObdCommandScope = "read-only"): string {
+    const result = this.validate(command, scope);
 
     if (!result.allowed) {
       throw new Error(result.reason ?? "Comando não autorizado.");
