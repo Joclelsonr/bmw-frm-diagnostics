@@ -41,23 +41,61 @@ export class Elm327CanCommandBuilder {
     };
   }
 
+  buildReceiveAddress(
+    protocol: CanProtocol,
+    identifier: string,
+  ): Elm327CanCommand {
+    const definition = getCanProtocolDefinition(protocol);
+
+    const address = createCanIdentifier(identifier, definition.format);
+
+    return {
+      type: "receive-address",
+
+      command: `${ELM327_CAN_COMMANDS.SET_RECEIVE_ADDRESS}${address.hex}`,
+
+      description: `Definir filtro de recebimento ${address.hex}`,
+    };
+  }
+
+  buildResetReceiveAddress(): Elm327CanCommand {
+    return {
+      type: "reset-receive-address",
+
+      command: ELM327_CAN_COMMANDS.RESET_RECEIVE_ADDRESS,
+
+      description: "Restaurar filtro padrão de recebimento CAN",
+    };
+  }
+
   buildAddressing(
     protocol: CanProtocol,
     transmitHeader: string,
+    receiveAddress: string | null = null,
   ): Elm327CanAddressingCommandPlan {
     const definition = getCanProtocolDefinition(protocol);
 
     const header = createCanIdentifier(transmitHeader, definition.format);
 
+    const address =
+      receiveAddress === null
+        ? null
+        : createCanIdentifier(receiveAddress, definition.format);
+
     const commands = [
       this.buildSelectProtocol(protocol),
 
       this.buildTransmitHeader(protocol, header.hex),
+
+      address === null
+        ? this.buildResetReceiveAddress()
+        : this.buildReceiveAddress(protocol, address.hex),
     ];
 
     return {
       protocol,
       transmitHeader: header,
+      receiveAddress: address,
       commands,
     };
   }
