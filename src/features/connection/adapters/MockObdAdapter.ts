@@ -5,6 +5,7 @@ import type {
   ObdDeviceInfo,
   ObdDisconnectListener,
 } from "../types/obd.types";
+import type { MockObdFault } from "../types/mock-obd.types";
 
 export class MockObdAdapter implements ObdAdapter {
   private connected = false;
@@ -13,11 +14,13 @@ export class MockObdAdapter implements ObdAdapter {
   private spaces = true;
   private lineFeeds = true;
   private busy = false;
+  private pendingFault: MockObdFault | null = null;
   private readonly disconnectListeners = new Set<ObdDisconnectListener>();
 
   async connect(): Promise<ObdDeviceInfo> {
     await this.delay(1000);
 
+    this.clearFault();
     this.resetSettings();
     this.connected = true;
 
@@ -31,6 +34,7 @@ export class MockObdAdapter implements ObdAdapter {
 
   async disconnect(): Promise<void> {
     this.connected = false;
+    this.clearFault();
 
     await this.delay(300);
   }
@@ -61,7 +65,11 @@ export class MockObdAdapter implements ObdAdapter {
 
       const previousEcho = this.echo;
 
-      const response = this.executeCommand(normalizedCommand);
+      const fault = this.consumeFault(normalizedCommand);
+
+      const response = fault
+        ? this.executeFault(fault)
+        : this.executeCommand(normalizedCommand);
 
       const separator = this.lineFeeds ? "\r\n" : "\r";
 
@@ -166,6 +174,55 @@ export class MockObdAdapter implements ObdAdapter {
     }
   }
 
+  private consumeFault(command: string): MockObdFault | null {
+    const fault = this.pendingFault;
+
+    if (!fault || fault.command !== command) {
+      return null;
+    }
+
+    this.pendingFault = null;
+
+    return fault;
+  }
+
+  private executeFault(fault: MockObdFault): string {
+    switch (fault.type) {
+      case "invalid-response":
+        return "?";
+
+      case "transport-error":
+        throw new Error(`Falha de transporte simulada: ${fault.command}`);
+
+      case "disconnect":
+        this.simulateDisconnect();
+
+        throw new Error(`Desconexão simulada: ${fault.command}`);
+    }
+  }
+
+  injectFault(fault: MockObdFault): void {
+    if (!this.connected) {
+      throw new Error(
+        "Não é possível simular falhas com o adaptador desconectado.",
+      );
+    }
+
+    if (this.busy || this.pendingFault) {
+      throw new Error("O simulador já possui uma operação ou falha pendente.");
+    }
+
+    this.pendingFault = {
+      command: fault.command.trim().toUpperCase().replace(/ /g, ""),
+
+      type: fault.type,
+    };
+  }
+
+  clearFault(): void {
+    this.pendingFault = null;
+  }
+
   onDisconnect(listener: ObdDisconnectListener): () => void {
     this.disconnectListeners.add(listener);
 
@@ -180,6 +237,7 @@ export class MockObdAdapter implements ObdAdapter {
     }
 
     this.connected = false;
+    this.clearFault();
 
     this.emitDisconnect(
       new Error("Conexão com o ELM327 interrompida (simulação)."),
