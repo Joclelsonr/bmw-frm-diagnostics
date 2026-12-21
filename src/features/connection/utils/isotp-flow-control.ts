@@ -35,3 +35,34 @@ export function encodeIsoTpFlowControlData(data: IsoTpFlowControlData): string {
     .map((byte) => byte.toString(16).toUpperCase().padStart(2, "0"))
     .join("");
 }
+
+export function decodeIsoTpFlowControlData(
+  value: string,
+): IsoTpFlowControlData {
+  if (typeof value !== "string" || !/^[0-9A-Fa-f]{6}$/.test(value)) {
+    throw new Error("Dados hexadecimais de Flow Control inválidos.");
+  }
+
+  const normalized = value.toUpperCase();
+
+  const pci = Number.parseInt(normalized.slice(0, 2), 16);
+
+  const blockSize = Number.parseInt(normalized.slice(2, 4), 16);
+
+  const separationTime = Number.parseInt(normalized.slice(4, 6), 16);
+
+  if (pci !== 0x30) {
+    throw new Error("PCI ou Flow Status não autorizado.");
+  }
+
+  const data: IsoTpFlowControlData = {
+    flowStatus: 0,
+    blockSize,
+    separationTime,
+  };
+
+  // Reutiliza as validações existentes.
+  encodeIsoTpFlowControlData(data);
+
+  return data;
+}

@@ -8,6 +8,16 @@ import { MockCanConfiguration } from "./MockCanConfiguration";
 import { Elm327CanCommandBuilder } from "./Elm327CanCommandBuilder";
 import { createDefaultMockCanConfiguration } from "../constants/mock-can-configuration";
 
+function createTransportConfiguration(
+  protocol: "6" | "7" | "8" | "9" = "6",
+): MockCanConfiguration {
+  const configuration = new MockCanConfiguration();
+
+  assert.equal(configuration.processCommand(`ATSP${protocol}`), "OK");
+
+  return configuration;
+}
+
 test("Cria configuração CAN padrão", () => {
   const configuration = new MockCanConfiguration();
 
@@ -461,7 +471,6 @@ test("Retorna null para comandos não tratados", () => {
     "ATZ",
     "ATE0",
     "ATH1",
-    "ATCAF1",
     "0100",
     "010C",
   ]) {
@@ -549,4 +558,431 @@ test("Processa plano com restauração do filtro padrão", () => {
   assert.equal(configuration.getState().receiveAddress, null);
 
   assert.equal(configuration.getState().transmitHeader?.hex, "123");
+});
+
+test("Configura formatação automática CAN", () => {
+  const configuration = createTransportConfiguration();
+
+  assert.equal(configuration.processCommand("ATCAF0"), "OK");
+
+  assert.equal(configuration.getState().autoFormatting, false);
+
+  assert.equal(configuration.processCommand("ATCAF1"), "OK");
+
+  assert.equal(configuration.getState().autoFormatting, true);
+});
+
+test("Rejeita formatação automática inválida", () => {
+  const configuration = createTransportConfiguration();
+
+  const previous = configuration.getState();
+
+  for (const command of ["ATCAF", "ATCAF2", "ATCAF10"]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Configura Flow Control automático", () => {
+  const configuration = createTransportConfiguration();
+
+  assert.equal(configuration.processCommand("ATCFC0"), "OK");
+
+  assert.equal(configuration.getState().flowControl.automatic, false);
+
+  assert.equal(configuration.processCommand("ATCFC1"), "OK");
+
+  assert.equal(configuration.getState().flowControl.automatic, true);
+});
+
+test("Rejeita valores inválidos de Flow Control automático", () => {
+  const configuration = createTransportConfiguration();
+
+  const previous = configuration.getState();
+
+  for (const command of ["ATCFC", "ATCFC2", "ATCFC10"]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Configura cabeçalho FC de 11 bits", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  assert.equal(configuration.processCommand("ATFCSH123"), "OK");
+
+  assert.deepEqual(configuration.getState().flowControl.header, {
+    hex: "123",
+    value: 291,
+    format: "standard",
+  });
+});
+
+test("Configura cabeçalho FC de 29 bits", () => {
+  const configuration = createTransportConfiguration("7");
+
+  configuration.processCommand("ATCFC0");
+
+  assert.equal(configuration.processCommand("ATFCSH00001234"), "OK");
+
+  assert.equal(configuration.getState().flowControl.header?.hex, "00001234");
+});
+
+test("Rejeita cabeçalho FC incompatível", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  const previous = configuration.getState();
+
+  for (const command of [
+    "ATFCSH",
+    "ATFCSH800",
+    "ATFCSHXYZ",
+    "ATFCSH00001234",
+  ]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Rejeita cabeçalho FC sem protocolo determinado", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  assert.equal(configuration.processCommand("ATFCSH123"), "?");
+
+  assert.equal(configuration.getState().flowControl.header, null);
+});
+
+test("Configura e normaliza dados FC", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  assert.equal(configuration.processCommand("at fcsd 30 08 0a"), "OK");
+
+  assert.equal(configuration.getState().flowControl.data, "30080A");
+});
+
+test("Rejeita dados FC inválidos sem alterar estado", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  configuration.processCommand("ATFCSD300000");
+
+  const previous = configuration.getState();
+
+  for (const command of [
+    "ATFCSD",
+    "ATFCSD3000",
+    "ATFCSD310000",
+    "ATFCSD300080",
+    "ATFCSD30000000",
+  ]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Bloqueia alterações personalizadas com Flow Control ativo", () => {
+  const configuration = createTransportConfiguration();
+
+  const previous = configuration.getState();
+
+  for (const command of [
+    "ATFCSH123",
+    "ATFCSD300000",
+    "ATFCSM0",
+    "ATFCSM1",
+    "ATFCSM2",
+  ]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Seleciona modo 0 sem parâmetros personalizados", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  assert.equal(configuration.processCommand("ATFCSM0"), "OK");
+
+  assert.equal(configuration.processCommand("ATCFC1"), "OK");
+
+  assert.equal(configuration.getState().flowControl.mode, 0);
+});
+
+test("Rejeita modo 1 sem parâmetros obrigatórios", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  assert.equal(configuration.processCommand("ATFCSM1"), "?");
+
+  configuration.processCommand("ATFCSH123");
+
+  assert.equal(configuration.processCommand("ATFCSM1"), "?");
+
+  assert.equal(configuration.getState().flowControl.mode, 0);
+});
+
+test("Seleciona modo 1 com parâmetros completos", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  configuration.processCommand("ATFCSH123");
+
+  configuration.processCommand("ATFCSD300000");
+
+  assert.equal(configuration.processCommand("ATFCSM1"), "OK");
+
+  assert.equal(configuration.processCommand("ATCFC1"), "OK");
+
+  assert.equal(configuration.getState().flowControl.mode, 1);
+
+  assert.equal(configuration.getState().flowControl.automatic, true);
+});
+
+test("Rejeita modo 2 sem dados personalizados", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  assert.equal(configuration.processCommand("ATFCSM2"), "?");
+});
+
+test("Seleciona modo 2 sem cabeçalho personalizado", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  configuration.processCommand("ATFCSD300000");
+
+  assert.equal(configuration.processCommand("ATFCSM2"), "OK");
+
+  assert.equal(configuration.processCommand("ATCFC1"), "OK");
+
+  const state = configuration.getState();
+
+  assert.equal(state.flowControl.mode, 2);
+
+  assert.equal(state.flowControl.header, null);
+
+  assert.equal(state.flowControl.automatic, true);
+});
+
+test("Rejeita modos de Flow Control inválidos", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  const previous = configuration.getState();
+
+  for (const command of ["ATFCSM", "ATFCSM3", "ATFCSM10"]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Processa plano de transporte automático", () => {
+  const configuration = createTransportConfiguration();
+
+  const builder = new Elm327CanCommandBuilder();
+
+  const commands = builder.buildTransportConfiguration({
+    protocol: "6",
+    autoFormatting: true,
+    flowControl: {
+      automatic: true,
+      mode: 0,
+    },
+  });
+
+  for (const { command } of commands) {
+    assert.equal(configuration.processCommand(command), "OK", command);
+  }
+
+  assert.equal(configuration.getState().flowControl.mode, 0);
+
+  assert.equal(configuration.getState().flowControl.automatic, true);
+});
+
+test("Processa plano personalizado modo 1", () => {
+  const configuration = createTransportConfiguration();
+
+  const builder = new Elm327CanCommandBuilder();
+
+  const commands = builder.buildTransportConfiguration({
+    protocol: "6",
+    autoFormatting: false,
+
+    flowControl: {
+      automatic: true,
+      mode: 1,
+      header: "123",
+      data: {
+        flowStatus: 0,
+        blockSize: 8,
+        separationTime: 10,
+      },
+    },
+  });
+
+  for (const { command } of commands) {
+    assert.equal(configuration.processCommand(command), "OK", command);
+  }
+
+  const state = configuration.getState();
+
+  assert.equal(state.autoFormatting, false);
+
+  assert.equal(state.flowControl.mode, 1);
+
+  assert.equal(state.flowControl.automatic, true);
+
+  assert.equal(state.flowControl.header?.hex, "123");
+
+  assert.equal(state.flowControl.data, "30080A");
+});
+
+test("Processa plano personalizado modo 2", () => {
+  const configuration = createTransportConfiguration("7");
+
+  const builder = new Elm327CanCommandBuilder();
+
+  const commands = builder.buildTransportConfiguration({
+    protocol: "7",
+    autoFormatting: true,
+
+    flowControl: {
+      automatic: true,
+      mode: 2,
+      data: {
+        flowStatus: 0,
+        blockSize: 0,
+        separationTime: 0,
+      },
+    },
+  });
+
+  for (const { command } of commands) {
+    assert.equal(configuration.processCommand(command), "OK", command);
+  }
+
+  const state = configuration.getState();
+
+  assert.equal(state.flowControl.mode, 2);
+
+  assert.equal(state.flowControl.automatic, true);
+
+  assert.equal(state.flowControl.header, null);
+
+  assert.equal(state.flowControl.data, "300000");
+});
+
+test("Processa plano com Flow Control desativado", () => {
+  const configuration = createTransportConfiguration();
+
+  const builder = new Elm327CanCommandBuilder();
+
+  const commands = builder.buildTransportConfiguration({
+    protocol: "6",
+    autoFormatting: false,
+
+    flowControl: {
+      automatic: false,
+      mode: 0,
+    },
+  });
+
+  for (const { command } of commands) {
+    assert.equal(configuration.processCommand(command), "OK", command);
+  }
+
+  const state = configuration.getState();
+
+  assert.equal(state.autoFormatting, false);
+
+  assert.equal(state.flowControl.mode, 0);
+
+  assert.equal(state.flowControl.automatic, false);
+});
+
+test("Limpa parâmetros FC ao selecionar outro protocolo", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  configuration.processCommand("ATFCSH123");
+
+  configuration.processCommand("ATFCSD300000");
+
+  configuration.processCommand("ATFCSM1");
+
+  configuration.processCommand("ATCFC1");
+
+  assert.equal(configuration.processCommand("ATSP7"), "OK");
+
+  assert.deepEqual(configuration.getState().flowControl, {
+    automatic: true,
+    mode: 0,
+    header: null,
+    data: null,
+  });
+});
+
+test("Preserva parâmetros armazenados ao retornar ao modo 0", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCFC0");
+
+  configuration.processCommand("ATFCSH123");
+
+  configuration.processCommand("ATFCSD300000");
+
+  configuration.processCommand("ATFCSM1");
+
+  assert.equal(configuration.processCommand("ATFCSM0"), "OK");
+
+  const state = configuration.getState();
+
+  assert.equal(state.flowControl.mode, 0);
+
+  assert.equal(state.flowControl.header?.hex, "123");
+
+  assert.equal(state.flowControl.data, "300000");
+});
+
+test("Reset restaura todas as configurações de transporte", () => {
+  const configuration = createTransportConfiguration();
+
+  configuration.processCommand("ATCAF0");
+
+  configuration.processCommand("ATCFC0");
+
+  configuration.processCommand("ATFCSH123");
+
+  configuration.processCommand("ATFCSD300000");
+
+  configuration.processCommand("ATFCSM1");
+
+  configuration.reset();
+
+  assert.deepEqual(
+    configuration.getState(),
+    createDefaultMockCanConfiguration(),
+  );
 });

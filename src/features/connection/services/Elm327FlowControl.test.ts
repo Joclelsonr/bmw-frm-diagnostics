@@ -8,6 +8,7 @@ import {
   isValidIsoTpBlockSize,
   isValidIsoTpSeparationTime,
   encodeIsoTpFlowControlData,
+  decodeIsoTpFlowControlData,
 } from "../utils/isotp-flow-control";
 import { ObdCommandPolicy } from "./ObdCommandPolicy";
 import { Elm327CanCommandBuilder } from "./Elm327CanCommandBuilder";
@@ -283,5 +284,60 @@ test("Mantém comandos de transporte bloqueados", () => {
     assert.equal(policy.isAllowed(command, "read-only"), false);
 
     assert.equal(policy.isAllowed(command, "adapter-configuration"), false);
+  }
+});
+
+test("Decodifica dados de Flow Control", () => {
+  assert.deepEqual(decodeIsoTpFlowControlData("30080A"), {
+    flowStatus: 0,
+    blockSize: 8,
+    separationTime: 10,
+  });
+});
+
+test("Decodifica hexadecimal em letras minúsculas", () => {
+  assert.deepEqual(decodeIsoTpFlowControlData("30fff9"), {
+    flowStatus: 0,
+    blockSize: 255,
+    separationTime: 0xf9,
+  });
+});
+
+test("Preserva dados após codificação e decodificação", () => {
+  const original: IsoTpFlowControlData = {
+    flowStatus: 0,
+    blockSize: 16,
+    separationTime: 20,
+  };
+
+  const encoded = encodeIsoTpFlowControlData(original);
+
+  assert.deepEqual(decodeIsoTpFlowControlData(encoded), original);
+});
+
+test("Rejeita dados hexadecimais inválidos", () => {
+  for (const value of [
+    "",
+    "30",
+    "3000",
+    "30000000",
+    "30XX00",
+    "30 00 00",
+    "300000\r",
+    "300000\nATI",
+  ]) {
+    assert.throws(() => decodeIsoTpFlowControlData(value));
+  }
+});
+
+test("Rejeita PCI e Flow Status não autorizados", () => {
+  for (const value of ["200000", "310000", "320000", "3F0000"]) {
+    assert.throws(() => decodeIsoTpFlowControlData(value));
+  }
+});
+
+test("Rejeita Separation Time reservado na decodificação", () => {
+  for (const value of ["300080", "3000F0", "3000FA", "3000FF"]) {
+    assert.throws(() => decodeIsoTpFlowControlData(value));
   }
 });
