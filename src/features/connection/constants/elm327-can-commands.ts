@@ -1,0 +1,4 @@
+export const ELM327_CAN_COMMANDS = {
+  SELECT_PROTOCOL: "ATSP",
+  SET_TRANSMIT_HEADER: "ATSH",
+} as const;
