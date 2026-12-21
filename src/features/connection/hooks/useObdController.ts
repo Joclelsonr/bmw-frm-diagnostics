@@ -14,6 +14,7 @@ import type {
   ObdConnectionMode,
   ObdConnectionStatus,
 } from "../types/obd.types";
+import type { MockObdFault } from "../types/mock-obd.types";
 import type { ObdOperationType } from "../types/obd-operation.types";
 import type { Elm327Info, VehicleConnectionInfo } from "../types/elm327.types";
 import type { Elm327ConfigurationPatch } from "../types/elm327-configuration.types";
@@ -617,6 +618,34 @@ export function useObdController() {
     );
   }
 
+  async function testConfigurationFailure(
+    fault: MockObdFault,
+  ): Promise<string> {
+    if (!(adapter instanceof MockObdAdapter)) {
+      throw new Error("Teste disponível somente no simulador.");
+    }
+
+    ensureAvailable();
+
+    if (manager.isBusy()) {
+      throw new Error("Adaptador ocupado.");
+    }
+
+    const allowedCommands = new Set(["ATH0", "ATS0", "ATH1", "ATS1", "010C"]);
+
+    if (!allowedCommands.has(fault.command)) {
+      throw new Error("Comando não autorizado para injeção de falha.");
+    }
+
+    adapter.injectFault(fault);
+
+    try {
+      return await testTemporaryConfiguration();
+    } finally {
+      adapter.clearFault();
+    }
+  }
+
   function simulateDisconnect() {
     if (adapter instanceof MockObdAdapter) {
       adapter.simulateDisconnect();
@@ -644,6 +673,7 @@ export function useObdController() {
     simulateDisconnect,
     runExclusiveOperation,
     checkVehicleConnection,
+    testConfigurationFailure,
     testTemporaryConfiguration,
     isOperationBusy: operationState.isBusy || isConnecting,
     activeOperation: operationState.activeOperation,
