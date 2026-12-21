@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { MockCanConfiguration } from "./MockCanConfiguration";
+import { Elm327CanCommandBuilder } from "./Elm327CanCommandBuilder";
 import { createDefaultMockCanConfiguration } from "../constants/mock-can-configuration";
 
 test("Cria configuração CAN padrão", () => {
@@ -149,4 +150,403 @@ test("Consultas não resolvem o protocolo automaticamente", () => {
   configuration.getState();
 
   assert.equal(configuration.hasActiveProtocol(), false);
+});
+
+test("Processa seleção automática de protocolo", () => {
+  const configuration = new MockCanConfiguration();
+
+  assert.equal(configuration.processCommand("ATSP0"), "OK");
+
+  assert.equal(configuration.getSelectedProtocol(), "0");
+
+  assert.equal(configuration.getActiveProtocol(), null);
+});
+
+test("Processa seleção explícita de protocolos CAN", () => {
+  const configuration = new MockCanConfiguration();
+
+  for (const protocol of ["6", "7", "8", "9"]) {
+    assert.equal(configuration.processCommand(`ATSP${protocol}`), "OK");
+
+    assert.equal(configuration.getSelectedProtocol(), protocol);
+
+    assert.equal(configuration.getActiveProtocol(), null);
+  }
+});
+
+test("Rejeita protocolos não suportados", () => {
+  const configuration = new MockCanConfiguration();
+
+  const previous = configuration.getState();
+
+  for (const command of [
+    "ATSP",
+    "ATSP1",
+    "ATSP5",
+    "ATSPA",
+    "ATSPA6",
+    "ATSP10",
+  ]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Resolve protocolo explicitamente selecionado", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP7");
+
+  assert.equal(configuration.resolveProtocol(), "7");
+
+  assert.equal(configuration.getActiveProtocol(), "7");
+});
+
+test("Configura cabeçalho de transmissão de 11 bits", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP6");
+
+  assert.equal(configuration.processCommand("ATSH123"), "OK");
+
+  assert.deepEqual(configuration.getState().transmitHeader, {
+    hex: "123",
+    value: 291,
+    format: "standard",
+  });
+});
+
+test("Configura cabeçalho de transmissão de 29 bits", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP7");
+
+  assert.equal(configuration.processCommand("ATSH00001234"), "OK");
+
+  assert.deepEqual(configuration.getState().transmitHeader, {
+    hex: "00001234",
+    value: 4660,
+    format: "extended",
+  });
+});
+
+test("Normaliza cabeçalho de transmissão", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP6");
+
+  assert.equal(configuration.processCommand("at sh a"), "OK");
+
+  assert.equal(configuration.getState().transmitHeader?.hex, "00A");
+});
+
+test("Rejeita cabeçalho incompatível com o protocolo", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP6");
+
+  configuration.processCommand("ATSH123");
+
+  const previous = configuration.getState();
+
+  for (const command of [
+    "ATSH",
+    "ATSH800",
+    "ATSHFFF",
+    "ATSH00001234",
+    "ATSHXYZ",
+  ]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Rejeita cabeçalho sem protocolo determinado", () => {
+  const configuration = new MockCanConfiguration();
+
+  assert.equal(configuration.processCommand("ATSH123"), "?");
+
+  assert.equal(configuration.getState().transmitHeader, null);
+
+  assert.equal(configuration.getActiveProtocol(), null);
+});
+
+test("Permite cabeçalho após resolução automática", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.resolveProtocol();
+
+  assert.equal(configuration.processCommand("ATSH123"), "OK");
+
+  assert.equal(configuration.getState().transmitHeader?.hex, "123");
+});
+
+test("Configura filtro de recebimento de 11 bits", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP6");
+
+  assert.equal(configuration.processCommand("ATCRA456"), "OK");
+
+  assert.deepEqual(configuration.getState().receiveAddress, {
+    hex: "456",
+    value: 1110,
+    format: "standard",
+  });
+});
+
+test("Configura filtro de recebimento de 29 bits", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP7");
+
+  assert.equal(configuration.processCommand("ATCRA00005678"), "OK");
+
+  assert.equal(configuration.getState().receiveAddress?.hex, "00005678");
+});
+
+test("Rejeita filtro sem protocolo determinado", () => {
+  const configuration = new MockCanConfiguration();
+
+  assert.equal(configuration.processCommand("ATCRA456"), "?");
+
+  assert.equal(configuration.getState().receiveAddress, null);
+});
+
+test("Rejeita filtro inválido sem alterar estado", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP6");
+
+  configuration.processCommand("ATCRA456");
+
+  const previous = configuration.getState();
+
+  for (const command of ["ATCRA800", "ATCRAFFF", "ATCRAXYZ"]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Restaura filtro padrão de recebimento", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP6");
+
+  configuration.processCommand("ATSH123");
+
+  configuration.processCommand("ATCRA456");
+
+  assert.equal(configuration.processCommand("ATCRA"), "OK");
+
+  const state = configuration.getState();
+
+  assert.equal(state.receiveAddress, null);
+
+  assert.equal(state.transmitHeader?.hex, "123");
+});
+
+test("Limpa endereçamento ao selecionar outro protocolo", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP6");
+
+  configuration.resolveProtocol();
+
+  configuration.processCommand("ATSH123");
+
+  configuration.processCommand("ATCRA456");
+
+  assert.equal(configuration.processCommand("ATSP7"), "OK");
+
+  const state = configuration.getState();
+
+  assert.equal(state.selectedProtocol, "7");
+
+  assert.equal(state.activeProtocol, null);
+
+  assert.equal(state.transmitHeader, null);
+
+  assert.equal(state.receiveAddress, null);
+});
+
+test("Restaura seleção automática e limpa endereçamento", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP6");
+
+  configuration.resolveProtocol();
+
+  configuration.processCommand("ATSH123");
+
+  configuration.processCommand("ATCRA456");
+
+  assert.equal(configuration.processCommand("ATSP0"), "OK");
+
+  const state = configuration.getState();
+
+  assert.equal(state.selectedProtocol, "0");
+
+  assert.equal(state.activeProtocol, null);
+
+  assert.equal(state.transmitHeader, null);
+
+  assert.equal(state.receiveAddress, null);
+});
+
+test("Reset restaura configuração CAN modificada", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP7");
+
+  configuration.resolveProtocol();
+
+  configuration.processCommand("ATSH00001234");
+
+  configuration.processCommand("ATCRA00005678");
+
+  configuration.reset();
+
+  assert.deepEqual(
+    configuration.getState(),
+    createDefaultMockCanConfiguration(),
+  );
+});
+
+test("Processa consulta ATDP", () => {
+  const configuration = new MockCanConfiguration();
+
+  assert.equal(configuration.processCommand("ATDP"), "AUTO");
+
+  configuration.resolveProtocol();
+
+  assert.equal(
+    configuration.processCommand("ATDP"),
+    "AUTO, ISO 15765-4 (CAN 11/500)",
+  );
+
+  configuration.processCommand("ATSP7");
+
+  assert.equal(
+    configuration.processCommand("ATDP"),
+    "ISO 15765-4 (CAN 29/500)",
+  );
+});
+
+test("Processa consulta ATDPN", () => {
+  const configuration = new MockCanConfiguration();
+
+  assert.equal(configuration.processCommand("ATDPN"), "0");
+
+  configuration.resolveProtocol();
+
+  assert.equal(configuration.processCommand("ATDPN"), "A6");
+
+  configuration.processCommand("ATSP8");
+
+  assert.equal(configuration.processCommand("ATDPN"), "8");
+});
+
+test("Retorna null para comandos não tratados", () => {
+  const configuration = new MockCanConfiguration();
+
+  const previous = configuration.getState();
+
+  for (const command of [
+    "ATI",
+    "ATRV",
+    "ATZ",
+    "ATE0",
+    "ATH1",
+    "ATCAF1",
+    "0100",
+    "010C",
+  ]) {
+    assert.equal(configuration.processCommand(command), null);
+  }
+
+  assert.deepEqual(configuration.getState(), previous);
+});
+
+test("Rejeita caracteres de controle e comandos encadeados", () => {
+  const configuration = new MockCanConfiguration();
+
+  const previous = configuration.getState();
+
+  for (const command of [
+    "",
+    " ",
+    "ATSP6\rATSH123",
+    "ATSP6\nATCRA456",
+    "ATSP6\r",
+    "ATSH123\t",
+    "ATSP6;ATSH123",
+  ]) {
+    assert.equal(configuration.processCommand(command), "?");
+
+    assert.deepEqual(configuration.getState(), previous);
+  }
+});
+
+test("Processa plano de endereçamento gerado pelo builder", () => {
+  const configuration = new MockCanConfiguration();
+
+  const builder = new Elm327CanCommandBuilder();
+
+  const plan = builder.buildAddressing("6", "123", "456");
+
+  for (const { command } of plan.commands) {
+    assert.equal(configuration.processCommand(command), "OK");
+  }
+
+  const state = configuration.getState();
+
+  assert.equal(state.selectedProtocol, plan.protocol);
+
+  assert.deepEqual(state.transmitHeader, plan.transmitHeader);
+
+  assert.deepEqual(state.receiveAddress, plan.receiveAddress);
+});
+
+test("Processa plano de endereçamento de 29 bits", () => {
+  const configuration = new MockCanConfiguration();
+
+  const builder = new Elm327CanCommandBuilder();
+
+  const plan = builder.buildAddressing("7", "1234", "5678");
+
+  for (const { command } of plan.commands) {
+    assert.equal(configuration.processCommand(command), "OK");
+  }
+
+  const state = configuration.getState();
+
+  assert.equal(state.selectedProtocol, "7");
+
+  assert.deepEqual(state.transmitHeader, plan.transmitHeader);
+
+  assert.deepEqual(state.receiveAddress, plan.receiveAddress);
+});
+
+test("Processa plano com restauração do filtro padrão", () => {
+  const configuration = new MockCanConfiguration();
+
+  const builder = new Elm327CanCommandBuilder();
+
+  configuration.processCommand("ATSP6");
+
+  configuration.processCommand("ATCRA456");
+
+  const plan = builder.buildAddressing("6", "123", null);
+
+  for (const { command } of plan.commands) {
+    assert.equal(configuration.processCommand(command), "OK");
+  }
+
+  assert.equal(configuration.getState().receiveAddress, null);
+
+  assert.equal(configuration.getState().transmitHeader?.hex, "123");
 });
