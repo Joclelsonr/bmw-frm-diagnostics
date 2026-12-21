@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "tsx --test src/features/connection/utils/can-addressing.test.ts src/features/connection/services/Elm327CanCommandBuilder.test.ts src/features/connection/services/Elm327FlowControl.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.91.0",

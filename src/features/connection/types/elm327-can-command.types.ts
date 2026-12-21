@@ -4,7 +4,12 @@ export type Elm327CanCommandType =
   | "protocol"
   | "transmit-header"
   | "receive-address"
-  | "reset-receive-address";
+  | "reset-receive-address"
+  | "can-auto-formatting"
+  | "can-auto-flow-control"
+  | "flow-control-header"
+  | "flow-control-data"
+  | "flow-control-mode";
 
 export interface Elm327CanCommand {
   type: Elm327CanCommandType;
