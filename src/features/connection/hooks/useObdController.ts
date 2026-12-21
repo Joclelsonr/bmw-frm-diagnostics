@@ -1,25 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { MockObdAdapter } from "../adapters/MockObdAdapter";
-import { WebBluetoothAdapter } from "../adapters/WebBluetoothAdapter";
-
 import { ELM327_BLE_PROFILE } from "../constants/bluetooth-profiles";
 
 import { Elm327Service } from "../services/Elm327Service";
+import { MockObdAdapter } from "../adapters/MockObdAdapter";
 import { ObdCommandPolicy } from "../services/ObdCommandPolicy";
+import { WebBluetoothAdapter } from "../adapters/WebBluetoothAdapter";
 import { ObdOperationManager } from "../services/ObdOperationManager";
-
-import type { ObdOperationType } from "../types/obd-operation.types";
-
-type CommandExecutor = (command: string) => Promise<string>;
+import { Elm327ConfigurationService } from "../services/Elm327ConfigurationService";
 
 import type {
   ObdDeviceInfo,
   ObdConnectionMode,
   ObdConnectionStatus,
 } from "../types/obd.types";
-
+import type { ObdOperationType } from "../types/obd-operation.types";
 import type { Elm327Info, VehicleConnectionInfo } from "../types/elm327.types";
+import type { Elm327ConfigurationPatch } from "../types/elm327-configuration.types";
+
+type CommandExecutor = (command: string) => Promise<string>;
 
 const INITIAL_VEHICLE_INFO: VehicleConnectionInfo = {
   status: "unknown",
@@ -103,6 +102,24 @@ export function useObdController() {
     if (!connectionReady.current || operationLock.current) {
       throw new Error("Adaptador indisponível.");
     }
+  }
+
+  function invalidateConnection(session: number, message: string): void {
+    if (session !== sessionId.current) {
+      return;
+    }
+
+    connectionReady.current = false;
+
+    sessionId.current += 1;
+
+    service.pauseQueue(message);
+
+    setVehicleInfo(INITIAL_VEHICLE_INFO);
+
+    setStatus("error");
+
+    setError(message);
   }
 
   function changeMode(newMode: ObdConnectionMode) {
@@ -360,53 +377,205 @@ export function useObdController() {
     }
   }
 
-  async function runExclusiveOperation<T>(
+  async function executeExclusiveOperation<T>(
     type: ObdOperationType,
-    task: (send: CommandExecutor) => Promise<T>,
+    task: (context: {
+      send: CommandExecutor;
+      configure: CommandExecutor;
+      validate: () => void;
+      session: number;
+    }) => Promise<T>,
   ): Promise<T> {
     ensureAvailable();
+
     const session = sessionId.current;
 
     return manager.runExclusive(type, async (lease) => {
       let acceptingCommands = true;
+
       const validate = () => {
+        if (!acceptingCommands) {
+          throw new Error("Operação encerrada.");
+        }
+
         validateSession(session);
+
         ensureAvailable();
+
         manager.assertOwner(lease.operation.id);
+
         if (service.isQueuePaused()) {
           throw new Error("Fila pausada. Reconecte o adaptador.");
         }
       };
 
       const send: CommandExecutor = async (command) => {
-        if (!acceptingCommands) throw new Error("Operação encerrada.");
         validate();
-        const validatedCommand = commandPolicy.assertAllowed(command);
+
+        const validatedCommand = commandPolicy.assertAllowed(
+          command,
+          "read-only",
+        );
+
         const response = await service.sendCommand(validatedCommand);
+
         validate();
+
+        return response;
+      };
+
+      const configure: CommandExecutor = async (command) => {
+        validate();
+
+        if (!(adapter instanceof MockObdAdapter)) {
+          throw new Error(
+            "Configuração temporária disponível somente no simulador.",
+          );
+        }
+
+        const validatedCommand = commandPolicy.assertAllowed(
+          command,
+          "adapter-configuration",
+        );
+
+        const response = await service.sendCommand(validatedCommand);
+
+        validate();
+
         return response;
       };
 
       try {
         await service.waitForIdle();
+
         validate();
-        const result = await task(send);
+
+        const result = await task({
+          send,
+          configure,
+          validate,
+          session,
+        });
+
         validate();
+
         return result;
       } finally {
         acceptingCommands = false;
+
         await service.waitForIdle();
+
         if (session === sessionId.current && service.isQueuePaused()) {
-          connectionReady.current = false;
-          sessionId.current += 1;
-          setVehicleInfo(INITIAL_VEHICLE_INFO);
-          setStatus("error");
-          setError(
+          invalidateConnection(
+            session,
             "Comunicação interrompida. Desconecte e reconecte o adaptador.",
           );
         }
       }
     });
+  }
+
+  async function runExclusiveOperation<T>(
+    type: ObdOperationType,
+    task: (send: CommandExecutor) => Promise<T>,
+  ): Promise<T> {
+    return executeExclusiveOperation(type, ({ send }) => task(send));
+  }
+
+  async function runWithTemporaryConfiguration<T>(
+    patch: Elm327ConfigurationPatch,
+    task: (send: CommandExecutor) => Promise<T>,
+  ): Promise<T> {
+    if (!(adapter instanceof MockObdAdapter)) {
+      throw new Error("Operação disponível somente no simulador.");
+    }
+
+    return executeExclusiveOperation(
+      "adapter-configuration",
+      async ({ send, configure, validate, session }) => {
+        const configurationService = new Elm327ConfigurationService(configure);
+
+        configurationService.markInitialized();
+
+        let configurationApplied = false;
+
+        let acceptingTaskCommands = false;
+
+        const taskSend: CommandExecutor = async (command) => {
+          if (!acceptingTaskCommands) {
+            throw new Error("Executor temporário indisponível.");
+          }
+
+          return send(command);
+        };
+
+        try {
+          validate();
+
+          const applied = await configurationService.apply(patch);
+
+          if (!applied.success) {
+            throw new Error(
+              applied.error ?? "Falha ao aplicar configuração temporária.",
+            );
+          }
+
+          configurationApplied = true;
+
+          validate();
+
+          acceptingTaskCommands = true;
+
+          return await task(taskSend);
+        } finally {
+          acceptingTaskCommands = false;
+
+          await service.waitForIdle();
+
+          if (session !== sessionId.current) {
+            configurationService.invalidate();
+
+            throw new Error(
+              "Sessão interrompida durante a configuração temporária.",
+            );
+          }
+
+          if (
+            configurationApplied ||
+            configurationService.getState().status === "error"
+          ) {
+            try {
+              validate();
+
+              const restored = await configurationService.restoreDefault();
+
+              if (!restored.success) {
+                throw new Error(
+                  restored.error ?? "Falha ao restaurar configuração.",
+                );
+              }
+
+              validate();
+            } catch (error) {
+              const message =
+                error instanceof Error ? error.message : "Falha desconhecida.";
+
+              configurationService.invalidate(message);
+
+              const recoveryError =
+                `Falha na restauração do ELM327: ${message}. ` +
+                "Desconecte e reconecte o adaptador.";
+
+              invalidateConnection(session, recoveryError);
+
+              throw new Error(recoveryError, {
+                cause: error,
+              });
+            }
+          }
+        }
+      },
+    );
   }
 
   async function sendCommand(command: string) {
@@ -430,6 +599,24 @@ export function useObdController() {
     });
   }
 
+  async function testTemporaryConfiguration(simulateTaskError = false) {
+    return runWithTemporaryConfiguration(
+      {
+        headers: false,
+        spaces: false,
+      },
+      async (send) => {
+        const response = await send("010C");
+
+        if (simulateTaskError) {
+          throw new Error("Falha simulada durante a operação.");
+        }
+
+        return response;
+      },
+    );
+  }
+
   function simulateDisconnect() {
     if (adapter instanceof MockObdAdapter) {
       adapter.simulateDisconnect();
@@ -438,10 +625,9 @@ export function useObdController() {
 
   return {
     mode,
-    changeMode,
+    error,
     status,
     device,
-    error,
     elm327Info,
     vehicleInfo,
     isConnected,
@@ -449,15 +635,17 @@ export function useObdController() {
     isInitializing,
     isVehicleConnected,
     connect,
+    identify,
     disconnect,
     initialize,
-    identify,
+    changeMode,
     getVoltage,
     sendCommand,
-    checkVehicleConnection,
     simulateDisconnect,
+    runExclusiveOperation,
+    checkVehicleConnection,
+    testTemporaryConfiguration,
     isOperationBusy: operationState.isBusy || isConnecting,
     activeOperation: operationState.activeOperation,
-    runExclusiveOperation,
   };
 }
