@@ -19,6 +19,7 @@ import { DiagnosticActions } from "./components/DiagnosticActions";
 import { useObdConnection } from "../connection/hooks/useObdConnection";
 import { Elm327Terminal } from "../diagnostics/components/Elm327Terminal";
 import { AdapterCapabilitiesPanel } from "../connection/components/AdapterCapabilitiesPanel";
+import { Elm327TemporaryConfigurationTest } from "../connection/components/Elm327TemporaryConfigurationTest";
 
 import type { DashboardView } from "./types/navigation.types";
 
@@ -111,6 +112,8 @@ export function DashboardPage() {
           onDiscoverPids={discoverSupportedPids}
           onClear={clearDiagnostics}
         />
+
+        <Elm327TemporaryConfigurationTest />
       </div>
 
       <div className="dashboard-view" hidden={activeView !== "sensors"}>
