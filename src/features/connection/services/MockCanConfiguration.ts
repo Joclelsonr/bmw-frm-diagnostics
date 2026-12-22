@@ -242,7 +242,7 @@ export class MockCanConfiguration {
   }
 
   processCommand(command: string): string | null {
-    if (typeof command !== "string" || /[^A-Za-z0-9 ]/.test(command)) {
+    if (typeof command !== "string" || /[^A-Za-z0-9@ ]/.test(command)) {
       return "?";
     }
 
@@ -363,5 +363,23 @@ export class MockCanConfiguration {
     }
 
     return selected === "0" ? `A${protocol}` : protocol;
+  }
+
+  isVehicleProtocolCompatible(): boolean {
+    return this.state.activeProtocol === MOCK_CAN_VEHICLE_PROTOCOL;
+  }
+
+  resolveVehicleProtocol(): boolean {
+    const selected = this.state.selectedProtocol;
+
+    if (selected !== "0" && selected !== MOCK_CAN_VEHICLE_PROTOCOL) {
+      this.state.activeProtocol = null;
+
+      return false;
+    }
+
+    this.resolveProtocol();
+
+    return this.isVehicleProtocolCompatible();
   }
 }

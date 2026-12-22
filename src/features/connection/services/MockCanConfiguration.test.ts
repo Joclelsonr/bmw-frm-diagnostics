@@ -986,3 +986,61 @@ test("Reset restaura todas as configurações de transporte", () => {
     createDefaultMockCanConfiguration(),
   );
 });
+
+test("Resolve protocolo automático do veículo virtual", () => {
+  const configuration = new MockCanConfiguration();
+
+  assert.equal(configuration.resolveVehicleProtocol(), true);
+
+  assert.equal(configuration.getActiveProtocol(), "6");
+
+  assert.equal(configuration.getProtocolNumber(), "A6");
+});
+
+test("Resolve protocolo explícito compatível", () => {
+  const configuration = new MockCanConfiguration();
+
+  assert.equal(configuration.processCommand("ATSP6"), "OK");
+
+  assert.equal(configuration.resolveVehicleProtocol(), true);
+
+  assert.equal(configuration.getProtocolNumber(), "6");
+});
+
+test("Não estabelece comunicação com protocolo incompatível", () => {
+  const configuration = new MockCanConfiguration();
+
+  for (const protocol of ["7", "8", "9"]) {
+    assert.equal(configuration.processCommand(`ATSP${protocol}`), "OK");
+
+    assert.equal(configuration.resolveVehicleProtocol(), false);
+
+    assert.equal(configuration.getActiveProtocol(), null);
+  }
+});
+
+test("Recupera comunicação após retornar à seleção automática", () => {
+  const configuration = new MockCanConfiguration();
+
+  configuration.processCommand("ATSP7");
+
+  assert.equal(configuration.resolveVehicleProtocol(), false);
+
+  configuration.processCommand("ATSP0");
+
+  assert.equal(configuration.resolveVehicleProtocol(), true);
+
+  assert.equal(configuration.getProtocolNumber(), "A6");
+});
+
+test("Encaminha comandos de identificação não tratados", () => {
+  const configuration = new MockCanConfiguration();
+
+  const previous = configuration.getState();
+
+  assert.equal(configuration.processCommand("AT@1"), null);
+
+  assert.equal(configuration.processCommand("AT@2"), null);
+
+  assert.deepEqual(configuration.getState(), previous);
+});
