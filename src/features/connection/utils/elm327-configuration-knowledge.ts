@@ -147,3 +147,51 @@ export function invalidateConfigurationKnowledge(
     knowledge: createUnknownConfigurationKnowledge(reason),
   };
 }
+
+export function getKnownConfiguration(
+  knowledge: Elm327ConfigurationKnowledge,
+): Elm327Configuration | null {
+  const { echo, lineFeeds, headers, spaces, protocol, can } = knowledge;
+
+  const { transmitHeader, receiveAddress, autoFormatting, flowControl } = can;
+
+  const { automatic, mode, header, data } = flowControl;
+
+  if (
+    !isKnownConfigurationValue(echo) ||
+    !isKnownConfigurationValue(lineFeeds) ||
+    !isKnownConfigurationValue(headers) ||
+    !isKnownConfigurationValue(spaces) ||
+    !isKnownConfigurationValue(protocol) ||
+    !isKnownConfigurationValue(transmitHeader) ||
+    !isKnownConfigurationValue(receiveAddress) ||
+    !isKnownConfigurationValue(autoFormatting) ||
+    !isKnownConfigurationValue(automatic) ||
+    !isKnownConfigurationValue(mode) ||
+    !isKnownConfigurationValue(header) ||
+    !isKnownConfigurationValue(data)
+  ) {
+    return null;
+  }
+
+  return {
+    echo: echo.value,
+    lineFeeds: lineFeeds.value,
+    headers: headers.value,
+    spaces: spaces.value,
+    protocol: protocol.value,
+
+    can: {
+      transmitHeader: transmitHeader.value,
+      receiveAddress: receiveAddress.value,
+      autoFormatting: autoFormatting.value,
+
+      flowControl: {
+        automatic: automatic.value,
+        mode: mode.value,
+        header: header.value,
+        data: data.value,
+      },
+    },
+  };
+}

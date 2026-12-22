@@ -495,18 +495,26 @@ export function useObdController() {
       "adapter-configuration",
       async ({ send, configure, validate, session }) => {
         const configurationService = new Elm327ConfigurationService(configure);
+        validate();
+        configurationService.synchronizeFromSimulator(adapter);
+        validate();
 
-        configurationService.markInitialized();
+        const originalConfiguration =
+          configurationService.getState().configuration;
+
+        if (originalConfiguration === null) {
+          throw new Error(
+            "Não foi possível confirmar a configuração original do simulador.",
+          );
+        }
 
         let configurationApplied = false;
-
         let acceptingTaskCommands = false;
 
         const taskSend: CommandExecutor = async (command) => {
           if (!acceptingTaskCommands) {
             throw new Error("Executor temporário indisponível.");
           }
-
           return send(command);
         };
 
@@ -514,7 +522,6 @@ export function useObdController() {
           validate();
 
           const applied = await configurationService.apply(patch);
-
           if (!applied.success) {
             throw new Error(
               applied.error ?? "Falha ao aplicar configuração temporária.",
@@ -522,9 +529,7 @@ export function useObdController() {
           }
 
           configurationApplied = true;
-
           validate();
-
           acceptingTaskCommands = true;
 
           return await task(taskSend);
@@ -541,14 +546,28 @@ export function useObdController() {
             );
           }
 
-          if (
-            configurationApplied ||
-            configurationService.getState().status === "error"
-          ) {
+          if (configurationService.getState().status === "error") {
+            const message =
+              "Configuração do ELM327 desconhecida. " +
+              "Desconecte e reconecte o adaptador.";
+
+            configurationService.invalidate(message);
+
+            invalidateConnection(session, message);
+
+            throw new Error(message);
+          }
+
+          if (configurationApplied) {
             try {
               validate();
 
-              const restored = await configurationService.restoreDefault();
+              const restored = await configurationService.apply({
+                echo: originalConfiguration.echo,
+                lineFeeds: originalConfiguration.lineFeeds,
+                headers: originalConfiguration.headers,
+                spaces: originalConfiguration.spaces,
+              });
 
               if (!restored.success) {
                 throw new Error(

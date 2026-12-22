@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "tsx --test src/features/connection/utils/can-addressing.test.ts src/features/connection/services/Elm327CanCommandBuilder.test.ts src/features/connection/services/Elm327FlowControl.test.ts src/features/connection/services/MockCanConfiguration.test.ts src/features/connection/utils/mock-can-response.test.ts src/features/connection/adapters/MockObdAdapter.test.ts src/features/connection/utils/elm327-configuration-knowledge.test.ts src/features/connection/services/Elm327ConfigurationPlanner.test.ts src/features/connection/services/Elm327CanCommandPolicy.test.ts"
+    "test": "tsx --test src/features/connection/utils/can-addressing.test.ts src/features/connection/services/Elm327CanCommandBuilder.test.ts src/features/connection/services/Elm327FlowControl.test.ts src/features/connection/services/MockCanConfiguration.test.ts src/features/connection/utils/mock-can-response.test.ts src/features/connection/adapters/MockObdAdapter.test.ts src/features/connection/utils/elm327-configuration-knowledge.test.ts src/features/connection/services/Elm327ConfigurationPlanner.test.ts src/features/connection/services/Elm327CanCommandPolicy.test.ts src/features/connection/utils/mock-configuration-knowledge.test.ts src/features/connection/services/Elm327ConfigurationService.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.91.0",

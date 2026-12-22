@@ -1,10 +1,23 @@
 import {
+  ELM327_FORMATTING_KEYS,
+  ELM327_FORMATTING_COMMANDS,
   createDefaultElm327Configuration,
   createInitialElm327ConfigurationState,
-  ELM327_FORMATTING_COMMANDS,
-  ELM327_FORMATTING_KEYS,
 } from "../constants/elm327-configuration";
+import {
+  getKnownConfiguration,
+  createKnownConfigurationValue,
+  createUnknownConfigurationValue,
+  invalidateConfigurationKnowledge,
+  createConfigurationTrackingState,
+  createInitializedConfigurationKnowledge,
+} from "../utils/elm327-configuration-knowledge";
+import { readMockConfigurationKnowledge } from "../utils/mock-configuration-knowledge";
 
+import type {
+  Elm327ConfigurationKnowledge,
+  Elm327ConfigurationTrackingState,
+} from "../types/elm327-configuration-knowledge.types";
 import type {
   Elm327Configuration,
   Elm327ConfigurationPatch,
@@ -19,45 +32,13 @@ export class Elm327ConfigurationService {
 
   private state: Elm327ConfigurationState =
     createInitialElm327ConfigurationState();
+  private tracking: Elm327ConfigurationTrackingState =
+    createConfigurationTrackingState();
   private busy = false;
   private generation = 0;
 
   constructor(execute: Elm327ConfigurationExecutor) {
     this.execute = execute;
-  }
-
-  getState(): Elm327ConfigurationState {
-    return structuredClone(this.state);
-  }
-
-  isBusy(): boolean {
-    return this.busy;
-  }
-
-  markInitialized(): void {
-    if (this.busy) {
-      throw new Error("Existe uma configuração em andamento.");
-    }
-
-    this.generation += 1;
-
-    this.state = {
-      status: "default",
-      configuration: createDefaultElm327Configuration(),
-      lastUpdatedAt: Date.now(),
-      error: null,
-    };
-  }
-
-  invalidate(error?: string): void {
-    this.generation += 1;
-
-    this.state = {
-      status: error ? "error" : "unknown",
-      configuration: null,
-      lastUpdatedAt: Date.now(),
-      error: error ?? null,
-    };
   }
 
   private validateSession(generation: number): void {
@@ -67,11 +48,14 @@ export class Elm327ConfigurationService {
   }
 
   private getKnownConfiguration(): Elm327Configuration {
-    if (!this.state.configuration) {
-      throw new Error("A configuração do adaptador é desconhecida.");
+    const configuration = getKnownConfiguration(this.tracking.knowledge);
+    if (configuration === null) {
+      throw new Error(
+        "A configuração do adaptador não está completamente conhecida.",
+      );
     }
 
-    return structuredClone(this.state.configuration);
+    return configuration;
   }
 
   private mergeConfiguration(
@@ -80,40 +64,29 @@ export class Elm327ConfigurationService {
   ): Elm327Configuration {
     return {
       echo: patch.echo ?? current.echo,
-
       lineFeeds: patch.lineFeeds ?? current.lineFeeds,
-
       headers: patch.headers ?? current.headers,
-
       spaces: patch.spaces ?? current.spaces,
-
       protocol: patch.protocol ?? current.protocol,
-
       can: {
         transmitHeader:
           patch.can?.transmitHeader !== undefined
             ? patch.can.transmitHeader
             : current.can.transmitHeader,
-
         receiveAddress:
           patch.can?.receiveAddress !== undefined
             ? patch.can.receiveAddress
             : current.can.receiveAddress,
-
         autoFormatting: patch.can?.autoFormatting ?? current.can.autoFormatting,
-
         flowControl: {
           automatic:
             patch.can?.flowControl?.automatic ??
             current.can.flowControl.automatic,
-
           mode: patch.can?.flowControl?.mode ?? current.can.flowControl.mode,
-
           header:
             patch.can?.flowControl?.header !== undefined
               ? patch.can.flowControl.header
               : current.can.flowControl.header,
-
           data:
             patch.can?.flowControl?.data !== undefined
               ? patch.can.flowControl.data
@@ -225,18 +198,16 @@ export class Elm327ConfigurationService {
     this.validatePatch(patch);
 
     const current = this.getKnownConfiguration();
-
     const target = this.mergeConfiguration(current, patch);
-
     const commands = this.buildCommands(current, target);
-
     const startedAt = Date.now();
-
     const results: Elm327ConfigurationCommandResult[] = [];
-
     const generation = this.generation;
 
     this.busy = true;
+
+    // Registra a configuração que pretendemos aplicar.
+    this.tracking.desired = structuredClone(target);
 
     this.state = {
       ...this.state,
@@ -249,8 +220,11 @@ export class Elm327ConfigurationService {
       for (const command of commands) {
         this.validateSession(generation);
 
-        const result = await this.executeConfigurationCommand(command);
+        // A propriedade fica desconhecida enquanto
+        // aguardamos a confirmação do comando.
+        this.markConfigurationCommandPending(command);
 
+        const result = await this.executeConfigurationCommand(command);
         results.push(result);
 
         this.validateSession(generation);
@@ -258,21 +232,28 @@ export class Elm327ConfigurationService {
         if (!result.success) {
           throw new Error(result.error ?? "Falha ao configurar o adaptador.");
         }
+
+        // Registra conhecimento somente após OK.
+        this.acknowledgeConfigurationCommand(command);
       }
 
       this.validateSession(generation);
 
-      this.state = {
-        status: this.isDefaultConfiguration(target) ? "default" : "custom",
+      const confirmed = this.getKnownConfiguration();
 
-        configuration: structuredClone(target),
-        lastUpdatedAt: Date.now(),
-        error: null,
-      };
+      // Verifica se o conhecimento resultante
+      // corresponde à configuração desejada.
+      if (JSON.stringify(confirmed) !== JSON.stringify(target)) {
+        throw new Error(
+          "A configuração confirmada diverge da configuração desejada.",
+        );
+      }
+
+      this.synchronizeState();
 
       return {
         success: true,
-        configuration: structuredClone(target),
+        configuration: structuredClone(confirmed),
         commands: results,
         startedAt,
         finishedAt: Date.now(),
@@ -298,6 +279,151 @@ export class Elm327ConfigurationService {
       };
     } finally {
       this.busy = false;
+    }
+  }
+
+  private synchronizeState(): void {
+    const configuration = getKnownConfiguration(this.tracking.knowledge);
+
+    this.state = {
+      status:
+        configuration === null
+          ? "unknown"
+          : this.isDefaultConfiguration(configuration)
+            ? "default"
+            : "custom",
+
+      configuration,
+
+      lastUpdatedAt: Date.now(),
+
+      error: null,
+    };
+  }
+
+  private acknowledgeConfigurationCommand(command: string): void {
+    for (const key of ELM327_FORMATTING_KEYS) {
+      const definition = ELM327_FORMATTING_COMMANDS[key];
+
+      if (command === definition.enabled) {
+        this.tracking.knowledge[key] = createKnownConfigurationValue(
+          true,
+          "command-acknowledged",
+        );
+
+        return;
+      }
+
+      if (command === definition.disabled) {
+        this.tracking.knowledge[key] = createKnownConfigurationValue(
+          false,
+          "command-acknowledged",
+        );
+
+        return;
+      }
+    }
+
+    throw new Error(`Comando sem suporte de rastreamento: ${command}`);
+  }
+
+  private markConfigurationCommandPending(command: string): void {
+    for (const key of ELM327_FORMATTING_KEYS) {
+      const definition = ELM327_FORMATTING_COMMANDS[key];
+
+      if (command === definition.enabled || command === definition.disabled) {
+        this.tracking.knowledge[key] = createUnknownConfigurationValue(
+          `Aguardando confirmação do comando ${command}.`,
+        );
+
+        return;
+      }
+    }
+
+    throw new Error(`Comando sem suporte de rastreamento: ${command}`);
+  }
+
+  getState(): Elm327ConfigurationState {
+    return structuredClone(this.state);
+  }
+
+  getTrackingState(): Elm327ConfigurationTrackingState {
+    return structuredClone(this.tracking);
+  }
+
+  getKnowledge(): Elm327ConfigurationKnowledge {
+    return structuredClone(this.tracking.knowledge);
+  }
+
+  getDesiredConfiguration(): Elm327Configuration {
+    return structuredClone(this.tracking.desired);
+  }
+
+  isBusy(): boolean {
+    return this.busy;
+  }
+
+  markInitialized(): void {
+    if (this.busy) {
+      throw new Error("Existe uma configuração em andamento.");
+    }
+
+    this.generation += 1;
+
+    this.tracking = {
+      desired: createDefaultElm327Configuration(),
+
+      knowledge: createInitializedConfigurationKnowledge(),
+    };
+
+    this.synchronizeState();
+  }
+
+  invalidate(error?: string): void {
+    this.generation += 1;
+    this.tracking = invalidateConfigurationKnowledge(
+      this.tracking,
+      error ?? "Conhecimento da configuração invalidado.",
+    );
+
+    this.state = {
+      status: error ? "error" : "unknown",
+      configuration: null,
+      lastUpdatedAt: Date.now(),
+      error: error ?? null,
+    };
+  }
+
+  synchronizeFromSimulator(adapter: unknown): void {
+    if (this.busy) {
+      throw new Error("Existe uma configuração em andamento.");
+    }
+
+    try {
+      const knowledge = readMockConfigurationKnowledge(adapter);
+      const configuration = getKnownConfiguration(knowledge);
+      if (configuration === null) {
+        throw new Error(
+          "A configuração do simulador não está completamente conhecida.",
+        );
+      }
+
+      this.generation += 1;
+      this.tracking = {
+        desired: structuredClone(configuration),
+        knowledge,
+      };
+
+      this.synchronizeState();
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Falha ao consultar configuração do simulador.";
+
+      this.invalidate(message);
+
+      throw error;
     }
   }
 

@@ -9,6 +9,7 @@ import type {
   ObdDisconnectListener,
 } from "../types/obd.types";
 import type { MockObdFault } from "../types/mock-obd.types";
+import type { Elm327Configuration } from "../types/elm327-configuration.types";
 import type { MockCanConfigurationState } from "../types/mock-can-configuration.types";
 
 export class MockObdAdapter implements ObdAdapter {
@@ -229,6 +230,41 @@ export class MockObdAdapter implements ObdAdapter {
 
   getCanConfiguration(): MockCanConfigurationState {
     return this.canConfiguration.getState();
+  }
+
+  getConfiguration(): Elm327Configuration {
+    if (!this.connected) {
+      throw new Error(
+        "Não é possível consultar a configuração do simulador desconectado.",
+      );
+    }
+
+    if (this.busy) {
+      throw new Error(
+        "Não é possível consultar a configuração durante um comando.",
+      );
+    }
+
+    const can = this.getCanConfiguration();
+
+    return {
+      echo: this.echo,
+      lineFeeds: this.lineFeeds,
+      headers: this.headers,
+      spaces: this.spaces,
+      protocol: can.selectedProtocol,
+      can: {
+        transmitHeader: can.transmitHeader?.hex ?? null,
+        receiveAddress: can.receiveAddress?.hex ?? null,
+        autoFormatting: can.autoFormatting,
+        flowControl: {
+          automatic: can.flowControl.automatic,
+          mode: can.flowControl.mode,
+          header: can.flowControl.header?.hex ?? null,
+          data: can.flowControl.data,
+        },
+      },
+    };
   }
 
   injectFault(fault: MockObdFault): void {
