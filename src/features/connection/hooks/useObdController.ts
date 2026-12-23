@@ -764,6 +764,151 @@ export function useObdController() {
     );
   }
 
+  async function testFrmCommunication() {
+    if (!(adapter instanceof WebBluetoothAdapter)) {
+      throw new Error("Este teste é exclusivo do adaptador Bluetooth.");
+    }
+
+    return executeExclusiveOperation(
+      "adapter-configuration",
+      async ({ send, validate, session }) => {
+        const results: {
+          command: string;
+          response: string;
+        }[] = [];
+
+        type FrmTestCommand =
+          | "ATSP6"
+          | "ATSH6F1"
+          | "ATCRA672"
+          | "ATCAF0"
+          | "ATCFC0"
+          | "72021A8000000000";
+
+        async function execute(command: FrmTestCommand) {
+          validate();
+
+          const response = await service.sendCommand(command);
+
+          validate();
+
+          results.push({ command, response });
+
+          console.log(`[FRM TEST] ${command}:`, response);
+
+          return response;
+        }
+
+        async function configure(
+          command: Exclude<FrmTestCommand, "72021A8000000000">,
+        ) {
+          const response = await execute(command);
+
+          const normalized = response
+            .replace(/>/g, "")
+            .replace(/\s/g, "")
+            .toUpperCase();
+
+          if (normalized !== "OK") {
+            throw new Error(`Comando ${command} não confirmado: ${response}`);
+          }
+        }
+
+        let configurationAttempted = false;
+
+        try {
+          const original = await send("0100");
+
+          results.push({
+            command: "0100 (original)",
+            response: original,
+          });
+
+          console.log("[FRM TEST] Original:", original);
+
+          if (
+            !/\b7E8\s+06\s+41\s+00\b/i.test(original) ||
+            !/\b7EC\s+06\s+41\s+00\b/i.test(original)
+          ) {
+            throw new Error("Comunicação OBD-II inicial não confirmada.");
+          }
+
+          configurationAttempted = true;
+
+          await configure("ATSP6");
+          await configure("ATCFC0");
+          await configure("ATSH6F1");
+          await configure("ATCRA672");
+          await configure("ATCAF0");
+
+          const response = await execute("72021A8000000000");
+
+          const hasResponse = /\b672\s+/i.test(response);
+
+          console.log("[FRM TEST] Resposta:", response);
+          console.log("[FRM TEST] Resposta CAN 672:", hasResponse);
+
+          return {
+            hasResponse,
+            response,
+            results,
+          };
+        } finally {
+          if (configurationAttempted) {
+            try {
+              validate();
+
+              const info = await service.initialize();
+
+              validate();
+
+              const vehicle = await service.checkVehicleConnection();
+
+              validate();
+
+              if (vehicle.status !== "connected") {
+                throw new Error("Comunicação convencional não restabelecida.");
+              }
+
+              const restored = await send("0100");
+
+              results.push({
+                command: "0100 (restaurado)",
+                response: restored,
+              });
+
+              console.log("[FRM TEST] Restaurado:", restored);
+
+              if (
+                !/\b7E8\s+06\s+41\s+00\b/i.test(restored) ||
+                !/\b7EC\s+06\s+41\s+00\b/i.test(restored)
+              ) {
+                throw new Error("A resposta original não foi restabelecida.");
+              }
+
+              setElm327Info(info);
+              setVehicleInfo(vehicle);
+
+              console.log("[FRM TEST] Configuração restaurada.");
+            } catch (error) {
+              console.error("[FRM TEST] Causa da restauração:", error);
+
+              const message =
+                "Falha na restauração do ELM327. " +
+                "Desconecte e reconecte o adaptador.";
+
+              invalidateConnection(session, message);
+
+              throw new Error(message, {
+                cause: error,
+              });
+            }
+          }
+        }
+      },
+    );
+  }
+
   async function testTemporaryConfiguration(simulateTaskError = false) {
     return runWithTemporaryConfiguration(
       {
@@ -835,6 +980,7 @@ export function useObdController() {
     getVoltage,
     sendCommand,
     simulateDisconnect,
+    testFrmCommunication,
     testCanCommunication,
     runExclusiveOperation,
     checkVehicleConnection,

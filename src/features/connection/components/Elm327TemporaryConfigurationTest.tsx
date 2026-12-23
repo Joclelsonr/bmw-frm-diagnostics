@@ -61,8 +61,9 @@ export function Elm327TemporaryConfigurationTest() {
     isConnected,
     isOperationBusy,
     sendCommand,
-    testConfigurationFailure,
+    testFrmCommunication,
     testCanCommunication,
+    testConfigurationFailure,
     testTemporaryConfiguration,
   } = useObdConnection();
 
@@ -392,6 +393,24 @@ export function Elm327TemporaryConfigurationTest() {
         }}
       >
         Testar comunicação CAN
+      </button>
+
+      <button
+        type="button"
+        disabled={!isConnected || isOperationBusy || mode !== "bluetooth"}
+        onClick={async () => {
+          try {
+            const result = await testFrmCommunication();
+
+            console.log("[FRM TEST] Resultado:", result);
+
+            console.table(result.results);
+          } catch (error) {
+            console.error("[FRM TEST] Erro:", error);
+          }
+        }}
+      >
+        Testar comunicação FRM3
       </button>
 
       <p className="dashboard-muted">Estado da conexão: {status}</p>
