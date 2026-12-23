@@ -62,6 +62,7 @@ export function Elm327TemporaryConfigurationTest() {
     isOperationBusy,
     sendCommand,
     testConfigurationFailure,
+    testCanCommunication,
     testTemporaryConfiguration,
   } = useObdConnection();
 
@@ -374,6 +375,24 @@ export function Elm327TemporaryConfigurationTest() {
           Validar recuperação
         </button>
       </div>
+
+      <button
+        type="button"
+        disabled={!isConnected || isOperationBusy || mode !== "bluetooth"}
+        onClick={async () => {
+          try {
+            const result = await testCanCommunication();
+
+            console.log("[CAN TEST] Resultado:", result);
+
+            console.table(result.results);
+          } catch (error) {
+            console.error("[CAN TEST] Erro:", error);
+          }
+        }}
+      >
+        Testar comunicação CAN
+      </button>
 
       <p className="dashboard-muted">Estado da conexão: {status}</p>
 

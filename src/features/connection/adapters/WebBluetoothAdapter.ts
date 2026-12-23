@@ -18,6 +18,8 @@ export class WebBluetoothAdapter implements ObdAdapter {
 
   private pendingTimeout: number | null = null;
   private responseBuffer = "";
+  private writeCompleted = false;
+  private pendingResponse: string | null = null;
 
   private readonly responseTimeoutMs: number;
   private readonly config: BluetoothProfileConfig;
@@ -91,7 +93,9 @@ export class WebBluetoothAdapter implements ObdAdapter {
   }
 
   async sendCommand(command: string): Promise<string> {
-    if (!this.txCharacteristic || !this.rxCharacteristic) {
+    const characteristic = this.txCharacteristic;
+
+    if (!characteristic || !this.rxCharacteristic) {
       throw new Error("Adaptador Bluetooth não conectado.");
     }
 
@@ -106,33 +110,59 @@ export class WebBluetoothAdapter implements ObdAdapter {
     }
 
     this.responseBuffer = "";
+    this.writeCompleted = false;
+    this.pendingResponse = null;
 
     return new Promise<string>((resolve, reject) => {
       this.pendingResolve = resolve;
       this.pendingReject = reject;
 
+      const handleFailure = (error: unknown) => {
+        // Ignora callbacks de comandos ou sessões anteriores.
+        if (this.pendingResolve !== resolve) return;
+
+        const failure =
+          error instanceof Error
+            ? error
+            : new Error("Falha ao enviar comando Bluetooth.");
+
+        this.rejectPending(failure);
+        this.cleanupConnection();
+        this.emitDisconnect(failure);
+      };
+
       this.pendingTimeout = window.setTimeout(() => {
-        this.rejectPending(
+        handleFailure(
           new Error("Tempo esgotado aguardando resposta do ELM327."),
         );
       }, this.responseTimeoutMs);
 
       const payload = this.encoder.encode(`${normalizedCommand}\r`);
 
-      this.txCharacteristic!.writeValue(payload).catch((error: unknown) => {
-        this.rejectPending(
-          error instanceof Error
-            ? error
-            : new Error("Falha ao enviar comando Bluetooth."),
-        );
-      });
+      characteristic
+        .writeValue(payload)
+        .then(() => {
+          if (this.pendingResolve !== resolve) return;
+
+          this.writeCompleted = true;
+
+          this.tryResolvePending();
+        })
+        .catch(handleFailure);
     });
   }
 
   private readonly handleNotification = (event: Event): void => {
     const characteristic = event.target as BluetoothRemoteGATTCharacteristic;
 
-    if (!characteristic.value) return;
+    if (
+      characteristic !== this.rxCharacteristic ||
+      !characteristic.value ||
+      !this.pendingResolve ||
+      this.pendingResponse !== null
+    ) {
+      return;
+    }
 
     const decoder = new TextDecoder("ascii");
 
@@ -140,12 +170,26 @@ export class WebBluetoothAdapter implements ObdAdapter {
 
     this.responseBuffer += chunk;
 
-    if (this.responseBuffer.includes(">")) {
-      const response = this.responseBuffer.replace(">", "").trim();
+    const promptIndex = this.responseBuffer.indexOf(">");
 
-      this.resolvePending(response);
-    }
+    if (promptIndex === -1) return;
+
+    this.pendingResponse = this.responseBuffer.slice(0, promptIndex).trim();
+
+    this.tryResolvePending();
   };
+
+  private tryResolvePending(): void {
+    if (
+      !this.pendingResolve ||
+      !this.writeCompleted ||
+      this.pendingResponse === null
+    ) {
+      return;
+    }
+
+    this.resolvePending(this.pendingResponse);
+  }
 
   private readonly handleDisconnect = (): void => {
     const error = new Error(
@@ -181,6 +225,10 @@ export class WebBluetoothAdapter implements ObdAdapter {
     this.pendingTimeout = null;
     this.pendingResolve = null;
     this.pendingReject = null;
+
+    this.writeCompleted = false;
+    this.pendingResponse = null;
+    this.responseBuffer = "";
   }
 
   onDisconnect(listener: ObdDisconnectListener): () => void {
